@@ -101,6 +101,8 @@ export class WorldScene extends Phaser.Scene {
   groundCache = new Map<string, number>();
   sheepList: Phaser.GameObjects.Image[] = [];
   border?: BorderInfo;
+  /** copas de árvores (ficam transparentes quando alguém está atrás) */
+  canopies: { img: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite; x: number; y: number; top: number; hw: number; a: number }[] = [];
   /** células de água (24 px) para o som de água */
   waterCells = new Set<string>();
 
@@ -130,6 +132,29 @@ export class WorldScene extends Phaser.Scene {
     this.groundCtx = undefined;
     this.sheepList = [];
     this.waterCells = new Set();
+    this.canopies = [];
+  }
+
+  /** Quem está atrás de uma copa (jogador ou personagem visível) deixa a copa semitransparente. */
+  fadeCanopies(dt: number) {
+    if (!this.canopies.length) return;
+    const who: { x: number; y: number }[] = [this.player];
+    for (const a of this.npcs.values()) if (!a.hidden) who.push(a);
+    const v = this.cameras.main.worldView;
+    for (const c of this.canopies) {
+      if (c.x < v.x - 80 || c.x > v.right + 80 || c.y < v.y - 20 || c.top > v.bottom + 20) continue;
+      let behind = false;
+      for (const p of who) {
+        // atrás = os pés estão acima da base da árvore e o corpo cai dentro do desenho da copa
+        if (p.y < c.y - 4 && p.y > c.top + 8 && Math.abs(p.x - c.x) < c.hw * 0.85) { behind = true; break; }
+      }
+      const want = behind ? 0.5 : 1;
+      if (c.a !== want) {
+        c.a += (want - c.a) * Math.min(1, dt * 10);
+        if (Math.abs(c.a - want) < 0.02) c.a = want;
+        c.img.setAlpha(c.a);
+      }
+    }
   }
 
   get prog() {
@@ -398,6 +423,10 @@ export class WorldScene extends Phaser.Scene {
     if (['tree', 'olive', 'palm', 'fig', 'mustard'].includes(o)) {
       // vento nas árvores
       this.tweens.add({ targets: img, angle: { from: -0.8, to: 0.8 }, yoyo: true, repeat: -1, duration: 1800 + Math.random() * 1400, ease: 'Sine.inOut', delay: Math.random() * 1000 });
+    }
+    if (['tree', 'olive', 'palm', 'fig', 'mustard', 'deadtree'].includes(o)) {
+      // copa: fica semitransparente quando alguém passa por trás dela
+      this.canopies.push({ img, x, y, top: y - img.displayHeight, hw: img.displayWidth / 2, a: 1 });
     }
     return img;
   }
@@ -2274,6 +2303,7 @@ export class WorldScene extends Phaser.Scene {
     if (!this.player.target) this.player.walk(vx * speed, vy * speed);
     this.player.update(time);
     for (const a of this.npcs.values()) a.update(time);
+    this.fadeCanopies(dt);
     for (const a of this.extras) a.update(time);
     if (this.ch) for (const a of this.ch.actors) a.update(time);
 

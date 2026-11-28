@@ -252,7 +252,8 @@ export function drawObject(o: ObjName, v = 0, w = 0, h = 0): ObjArt {
       blob(g, W / 2, cy - 6, 15, 12, leaf, r);
       blob(g, W / 2, cy + 6, 13, 8, leaf, r);
       if (o === 'mustard') for (let k = 0; k < 14; k++) px(g, 6 + r() * (W - 12), 6 + r() * 30, '#f2e060');
-      return { canvas: c, body: { w: 38, h: 50 } };
+      // colisão só na base do tronco: dá para passar por trás da copa
+      return { canvas: c, body: { w: 12, h: 7, oy: 2 } };
     }
     case 'olive': {
       const W = 44, H = 46;
@@ -264,7 +265,7 @@ export function drawObject(o: ObjName, v = 0, w = 0, h = 0): ObjArt {
       blob(g, W / 2 - 8, H - 26, 10, 8, PAL.olive, r);
       blob(g, W / 2 + 8, H - 26, 10, 8, PAL.olive, r);
       blob(g, W / 2, H - 32, 13, 9, PAL.olive, r);
-      return { canvas: c, body: { w: 34, h: 38 } };
+      return { canvas: c, body: { w: 11, h: 7, oy: 2 } }; // só o tronco
     }
     case 'palm': {
       const W = 48, H = 70;
@@ -286,7 +287,7 @@ export function drawObject(o: ObjName, v = 0, w = 0, h = 0): ObjArt {
         }
       }
       px(g, cx - 2, cy - 1, '#6a4024', 4, 3);
-      return { canvas: c, body: { w: 30, h: 60 } };
+      return { canvas: c, body: { w: 10, h: 6, oy: 3 } }; // só o tronco
     }
     case 'bush': {
       const { c, g } = cv(22, 18);
@@ -334,7 +335,7 @@ export function drawObject(o: ObjName, v = 0, w = 0, h = 0): ObjArt {
         for (let i = 0; i < n; i++) px(g, x + dx * i, y - i, '#6a4a30', 2, 2);
       };
       br(15, 16, 1, 10); br(14, 18, -1, 11); br(15, 24, 1, 7); br(14, 12, -0.5, 10);
-      return { canvas: c, body: { w: 18, h: 30 } };
+      return { canvas: c, body: { w: 8, h: 5, oy: 3 } }; // só o tronco
     }
     case 'house': {
       const W = (w || 6) * T, H = (h || 5) * T;
