@@ -36,6 +36,8 @@ interface Interactable {
   x: number; y: number; r: number; label: string;
   act: () => void | Promise<void>;
   enabled?: () => boolean;
+  /** sem aura dourada (NPCs já têm ícones próprios) */
+  noAura?: boolean;
 }
 
 interface ChallengeRT {
@@ -133,6 +135,36 @@ export class WorldScene extends Phaser.Scene {
     this.sheepList = [];
     this.waterCells = new Set();
     this.canopies = [];
+    this.auras = new Map();
+  }
+
+  /** Aura dourada suave em tudo que dá para interagir (aparece só quando está disponível). */
+  private auras = new Map<Interactable, { img: Phaser.GameObjects.Image; on: boolean }>();
+  updateAuras(time: number) {
+    const v = this.cameras.main.worldView;
+    // interações que deixaram de existir (ex.: fim de um desafio) perdem a aura
+    for (const [it, au] of this.auras) {
+      if (!this.interactables.includes(it)) { au.img.destroy(); au.on = false; this.auras.delete(it); }
+    }
+    for (const it of this.interactables) {
+      if (it.noAura) continue;
+      const on = !this.busy && !store.ui.cutscene && (!it.enabled || it.enabled());
+      let au = this.auras.get(it);
+      if (!au) {
+        if (!on) continue;
+        const img = this.add.image(it.x, it.y - 6, 'light').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffcf4a).setScale(0.42).setAlpha(0);
+        au = { img, on: false };
+        this.auras.set(it, au);
+        // ilumina levemente o ponto nos mapas escuros
+        this.glows.push({ x: it.x, y: it.y - 6, r: 44, on: () => !!this.auras.get(it)?.on });
+      }
+      au.on = on;
+      const vis = on && it.x > v.x - 60 && it.x < v.right + 60 && it.y > v.y - 60 && it.y < v.bottom + 60;
+      if (!vis) { if (au.img.visible) au.img.setVisible(false); continue; }
+      const pulse = 0.5 + 0.5 * Math.sin(time / 420 + it.x * 0.05);
+      au.img.setVisible(true).setPosition(it.x, it.y - 6).setDepth(it.y + 2)
+        .setAlpha(0.28 + 0.22 * pulse).setScale(0.38 + 0.06 * pulse);
+    }
   }
 
   /** Quem está atrás de uma copa (jogador ou personagem visível) deixa a copa semitransparente. */
@@ -224,8 +256,9 @@ export class WorldScene extends Phaser.Scene {
     this.scale.on('resize', () => this.fitZoom());
 
     // marcador de objetivo
-    this.marker = this.add.image(0, 0, 'arrow').setDepth(9100).setScale(1.2);
-    this.tweens.add({ targets: this.marker, y: '-=6', yoyo: true, repeat: -1, duration: 420, ease: 'Sine.inOut' });
+    // (o balanço da seta é calculado a cada quadro em volta do objetivo; um tween
+    // de "y" aqui prendia a seta perto do topo do mapa, em cima de árvores e paredes)
+    this.marker = this.add.image(0, 0, 'arrow').setDepth(9100).setScale(1.2).setVisible(false);
     this.ring = this.add.ellipse(0, 0, 60, 24).setStrokeStyle(2, 0xffe08a, 0.8).setDepth(-4000);
     this.tweens.add({ targets: this.ring, scale: 1.25, alpha: 0.3, yoyo: true, repeat: -1, duration: 800 });
 
@@ -488,6 +521,45 @@ export class WorldScene extends Phaser.Scene {
     next(Math.random() * 3000);
   }
 
+  /**
+   * Interiores (abrigo, caverna): onde não há cômodo, fica só uma faixa de parede
+   * em volta e, depois dela, uma névoa escura — em vez de parede até o fim da tela.
+   */
+  interiorFog(built: BuiltMap, base: string) {
+    if (base !== 'cwall' && base !== 'cavewall') return;
+    const { w, h, grid } = built;
+    const WALL_KEEP = 2; // blocos de parede visíveis em volta dos cômodos
+    // distância (em blocos) de cada célula de parede até o chão mais próximo (BFS)
+    const dist = new Int16Array(w * h).fill(-1);
+    const q: number[] = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (grid[y][x] !== base) { dist[y * w + x] = 0; q.push(y * w + x); }
+    }
+    for (let i = 0; i < q.length; i++) {
+      const p = q[i], x = p % w, y = (p / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const n = ny * w + nx;
+        if (dist[n] === -1) { dist[n] = dist[p] + 1; q.push(n); }
+      }
+    }
+    const g = this.add.graphics().setDepth(-8980); // acima do chão/parede, abaixo de objetos e personagens
+    const c = this.cellW;
+    const FOG = 0x07060a;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const d = dist[y * w + x];
+      if (d <= WALL_KEEP) continue;
+      const a = d === WALL_KEEP + 1 ? 0.55 : d === WALL_KEEP + 2 ? 0.82 : 0.96;
+      g.fillStyle(FOG, a).fillRect(x * c, y * c, c, c);
+    }
+    // névoa suave se movendo devagar sobre a parte escura
+    this.add.particles(0, 0, 'light', {
+      x: { min: 0, max: this.worldW }, y: { min: 0, max: this.worldH }, lifespan: 9000, speedX: { min: -6, max: 6 }, speedY: { min: -3, max: 3 },
+      scale: { start: 0.8, end: 1.6 }, alpha: { start: 0, end: 0.12, ease: 'Sine.inOut' }, tint: 0x1a1622, frequency: 600,
+    }).setDepth(-8970);
+  }
+
   /** Volume do som de água conforme a distância até a água mais próxima. */
   updateWaterSound() {
     if (!this.waterCells.size) return;
@@ -623,6 +695,7 @@ export class WorldScene extends Phaser.Scene {
     const ts = tm.addTilesetImage('tileset', 'tileset', T, T, 0, 0)!;
     this.layer = tm.createLayer(0, ts, 0, 0)!;
     this.layer.setScale(MS).setDepth(-9000);
+    this.interiorFog(built, map.base);
     const solid: number[] = [];
     for (const name of SOLID_TILES) {
       if (name === 'water' || name === 'deep') continue;
@@ -711,7 +784,7 @@ export class WorldScene extends Phaser.Scene {
     }
     if (n.lines?.length || this.def.steps.some((s) => s.npc === n.id) || this.def.side.some((s) => s.giver === n.id)) {
       this.interactables.push({
-        x: 0, y: 0, r: 46, label: `Falar com ${n.name}`,
+        x: 0, y: 0, r: 46, label: `Falar com ${n.name}`, noAura: true,
         enabled: () => !a.hidden,
         act: () => this.talkTo(n, a),
       });
@@ -1765,6 +1838,45 @@ export class WorldScene extends Phaser.Scene {
     await store.comic([{ panels }]);
   }
 
+  /** Cutscene: um personagem acompanha outro pelo mesmo trajeto (rastro), alguns passos atrás. */
+  private followStop?: () => void;
+  startSceneFollow(id: string, target: string) {
+    const get = (k: string) => (k === 'marcos' ? this.player : this.npcs.get(k));
+    const fol = get(id), lead = get(target);
+    if (!fol || !lead) return;
+    if (fol.hidden) fol.setVisible(true);
+    const GAP = this.cellW * 1.3; // distância atrás de quem lidera
+    const trail: { x: number; y: number }[] = [{ x: lead.x, y: lead.y }];
+    const tick = () => {
+      const last = trail[trail.length - 1];
+      if (Phaser.Math.Distance.Between(last.x, last.y, lead.x, lead.y) > 4) trail.push({ x: lead.x, y: lead.y });
+      // comprimento do rastro do ponto mais antigo até quem lidera
+      let len = 0;
+      for (let i = trail.length - 1; i > 0; i--) len += Phaser.Math.Distance.Between(trail[i].x, trail[i].y, trail[i - 1].x, trail[i - 1].y);
+      while (trail.length > 1 && len > GAP) {
+        const d = Phaser.Math.Distance.Between(trail[0].x, trail[0].y, trail[1].x, trail[1].y);
+        if (len - d < GAP) break;
+        len -= d;
+        trail.shift();
+      }
+      const p = trail[0];
+      const far = Phaser.Math.Distance.Between(fol.x, fol.y, p.x, p.y);
+      const leadSpeed = (lead.sprite.body as Phaser.Physics.Arcade.Body).velocity.length() || 60;
+      if (far > 5) fol.target = { x: p.x, y: p.y, speed: Math.max(55, leadSpeed * (far > GAP ? 1.25 : 1)) };
+      else if (fol.target && !fol.target.resolve) { fol.target = null; fol.walk(0, 0); fol.faceTo(lead.x, lead.y); }
+    };
+    this.events.on('update', tick);
+    this.followStop = () => {
+      this.events.off('update', tick);
+      if (fol.target && !fol.target.resolve) { fol.target = null; fol.walk(0, 0); }
+    };
+  }
+
+  stopSceneFollow() {
+    this.followStop?.();
+    this.followStop = undefined;
+  }
+
   // ---------------- CUTSCENES ----------------
   async playScene(actions: SceneAction[]) {
     store.setUi({ cutscene: true });
@@ -1831,10 +1943,16 @@ export class WorldScene extends Phaser.Scene {
           }
           case 'wait': await this.delay(a.ms); break;
           case 'pose': this.pose(a.pose); await this.delay(600); break;
+          case 'follow': {
+            this.stopSceneFollow();
+            if (a.target) this.startSceneFollow(a.id, a.target);
+            break;
+          }
         }
       }
       await flush();
     } finally {
+      this.stopSceneFollow();
       this.followPlayer();
       store.setUi({ cutscene: false });
     }
@@ -2009,7 +2127,7 @@ export class WorldScene extends Phaser.Scene {
       storm: [0.5, 0x101820, 0.1, 0x6080a0],
       neon: [0.4, 0x0a0418, 0.12, 0x5a1470],
       warm: [0.08, 0x2a1406, 0.2, 0xffb060],
-      shelter: [0.66, 0x0a0608, 0.1, 0x8a4a20],
+      shelter: [0.36, 0x0a0608, 0.12, 0xa06a30], // abrigo: mais claro e aconchegante (ainda moram pessoas ali)
       cave: [0.8, 0x020203, 0.06, 0x204050],
     };
     const [la, lc, oa, oc] = conf[a] ?? conf.day;
@@ -2304,6 +2422,7 @@ export class WorldScene extends Phaser.Scene {
     this.player.update(time);
     for (const a of this.npcs.values()) a.update(time);
     this.fadeCanopies(dt);
+    this.updateAuras(time);
     for (const a of this.extras) a.update(time);
     if (this.ch) for (const a of this.ch.actors) a.update(time);
 
@@ -2344,12 +2463,9 @@ export class WorldScene extends Phaser.Scene {
 
     // marcador de objetivo
     const obj = this.objectivePos();
-    if (obj) {
-      this.marker.setVisible(true).setX(obj.x);
-      if (Math.abs(this.marker.getData('by') - obj.y) > 2 || this.marker.getData('by') === undefined) {
-        this.marker.setData('by', obj.y);
-        this.marker.y = obj.y - 18;
-      }
+    if (obj && !store.ui.cutscene && !this.busy) {
+      // seta logo acima do objetivo, balançando de leve
+      this.marker.setVisible(true).setPosition(obj.x, obj.y - 18 - (1 + Math.sin(time / 130)) * 3);
       const st = cur;
       const showRing = !!st && (st.kind === 'reach' || st.kind === 'scene' || (st.kind === 'challenge' && !st.npc && !this.ch)) && !!st.at;
       this.ring.setVisible(showRing);

@@ -1,5 +1,5 @@
 import type { ChapterDef } from '../types';
-import { narr, say, N, S, mv, hide, wait, npc } from '../chapters/common';
+import { narr, say, N, S, mv, hide, wait, npc, follow } from '../chapters/common';
 
 // Prólogo · Cena 01 — A memória. Elias criança, antes da Grande Tribulação.
 const ch: ChapterDef = {
@@ -98,7 +98,8 @@ const ch: ChapterDef = {
         say('abigail', 'Então você ora com medo mesmo. Deus não pede coragem primeiro. Ele pede confiança.'),
         say('abigail', 'Vem. A mamãe está chamando. Preciso contar uma coisa pra família.'),
       ],
-      scene: [mv('abigail', [11, 18], 60), wait(200)],
+      // os dois descem a colina juntos (contornando a casa) até o portão
+      scene: [follow('marcos', 'abigail'), mv('abigail', [22, 18], 60), mv('abigail', [11, 18], 60), wait(900), follow('marcos', null)],
     },
     {
       id: 'voltar', title: 'Retornar para casa', hint: 'Volte para casa. Abigail está esperando no portão.', kind: 'reach', at: [11, 18], r: 2.2,

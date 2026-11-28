@@ -59,7 +59,9 @@ export type SceneAction =
   | { t: 'hide'; id: string }
   | { t: 'face'; id: string; dir: Dir }
   | { t: 'wait'; ms: number }
-  | { t: 'pose'; pose: 'pray' | 'write' | 'idle' };
+  | { t: 'pose'; pose: 'pray' | 'write' | 'idle' }
+  /** `id` passa a seguir `target` pelo mesmo caminho (até o fim da cena ou `target: null`) */
+  | { t: 'follow'; id: string; target: string | null };
 
 export type FxName =
   | 'flash' | 'dove' | 'rain' | 'storm' | 'calm' | 'dark' | 'light' | 'shake'

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Stamina from './hud/Stamina';
 import { enterLandscapeFullscreen, isTouchDevice, toggleFullscreen } from './fullscreen';
 import { store, useStore } from '../core/store';
+import { bus } from '../core/bus';
 import { startGame, stopGame } from '../game/PhaserGame';
 import { sfx } from '../audio/audio';
 import Hud from './hud/Hud';
@@ -42,7 +43,8 @@ export default function GameScreen() {
         store.setUi({ panel: u.panel === p ? null : p });
       };
       if (k === 'i') toggle('inventory');
-      else if (k === 'm') toggle('map');
+      else if (k === 'm') bus.emit('toggle-quest'); // M: mostra/esconde as missões
+      else if (k === 'n') toggle('map'); // N: mapa grande
       else if (k === 'j') toggle('journal');
       else if (k === 'p') toggle('scrolls');
       else if (k === 'l') toggle('legend');

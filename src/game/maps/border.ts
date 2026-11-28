@@ -18,7 +18,7 @@ import Phaser from 'phaser';
 import type { ChapterDef, TileName } from '../../data/types';
 import { buildTileset, tileIndex, T } from '../gfx/procgen';
 
-export type BorderTheme = 'forest' | 'mountain' | 'water' | 'wall' | 'none';
+export type BorderTheme = 'forest' | 'mountain' | 'water' | 'wall' | 'fog' | 'none';
 
 const FOREST_BASES = new Set<TileName>(['grass', 'grass2', 'dgrass', 'darkgrass', 'flowers', 'field', 'soil']);
 const MOUNTAIN_BASES = new Set<TileName>(['sand', 'dirt', 'stone', 'marble', 'rock', 'mountain', 'snow', 'cliff']);
@@ -31,7 +31,8 @@ export function pickBorderTheme(def: ChapterDef): BorderTheme {
   if (FOREST_BASES.has(m.base)) return 'forest';
   if (MOUNTAIN_BASES.has(m.base)) return 'mountain';
   if (m.base === 'water' || m.base === 'deep') return 'water';
-  return 'wall'; // mundo real / interiores: muralha, concreto, rocha da caverna
+  if (m.base === 'cwall' || m.base === 'cavewall') return 'fog'; // interiores: névoa escura em volta
+  return 'wall'; // cidade: muralha de concreto
 }
 
 interface BorderScene extends Phaser.Scene {
@@ -90,6 +91,11 @@ export function buildMapBorder(scene: BorderScene, theme: BorderTheme, margin: n
     scene.add.tileSprite(x, y, w, h, tileTexture(scene, name)).setOrigin(0).setTileScale(scale).setDepth(depth).setTint(tint);
 
   if (theme === 'none') return { theme, margin: 0, bg: 0x1a120c };
+  if (theme === 'fog') {
+    // interiores: além do mapa, só escuridão (a névoa do próprio mapa faz a transição)
+    scene.add.rectangle(-M, -M, W + 2 * M, H + 2 * M, 0x07060a).setOrigin(0).setDepth(-10100);
+    return { theme, margin: M, bg: 0x07060a };
+  }
 
   // chão da margem (fica atrás do chão do mapa, que cobre a área explorável)
   const mapDef = (scene as unknown as { def?: ChapterDef }).def?.map;

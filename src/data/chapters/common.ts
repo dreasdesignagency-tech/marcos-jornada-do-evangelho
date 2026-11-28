@@ -5,6 +5,8 @@ export const say = (who: string, text: string, ref?: string): Line => ({ who, te
 export const N = (text: string, ref?: string): SceneAction => ({ t: 'narr', text, ref });
 export const S = (who: string, text: string, ref?: string): SceneAction => ({ t: 'say', who, text, ref });
 export const mv = (id: string, to: Pt, speed?: number): SceneAction => ({ t: 'move', id, to, speed });
+/** `id` caminha junto, seguindo `target` pelo mesmo trajeto (null = para de seguir) */
+export const follow = (id: string, target: string | null): SceneAction => ({ t: 'follow', id, target });
 export const show = (id: string, at?: Pt): SceneAction => ({ t: 'show', id, at });
 export const hide = (id: string): SceneAction => ({ t: 'hide', id });
 export const cam = (to: Pt | 'player', ms?: number): SceneAction => ({ t: 'cam', to, ms });

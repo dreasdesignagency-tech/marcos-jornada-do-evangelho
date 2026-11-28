@@ -52,6 +52,8 @@ export default function Hud() {
   const cur = def.steps.find((x) => !p.steps.includes(x.id));
   const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const [questOpen, setQuestOpen] = useState(window.innerWidth > 700 && !touch);
+  // tecla M (PC): mostra/esconde a caixa de missões
+  useEffect(() => { const off = bus.on('toggle-quest', () => { sfx('open'); setQuestOpen((x) => !x); }); return () => { off(); }; }, []);
   const open = (panel: any) => { sfx('open'); store.setUi({ panel }); };
   const recent = save.inventory.slice(-4).reverse();
   return (
@@ -69,7 +71,7 @@ export default function Hud() {
 
       {/* superior direito */}
       <div className="pointer-events-auto absolute right-2 top-2 z-30 flex flex-col items-end gap-1">
-        <button onClick={() => open('map')} aria-label="Abrir mapa" className="hidden sm:block"><MiniMap size={150} /></button>
+        <button onClick={() => open('map')} aria-label="Abrir mapa" title="Mapa (N)" className="hidden sm:block"><MiniMap size={150} /></button>
         <button onClick={() => open('map')} aria-label="Abrir mapa" className="sm:hidden"><MiniMap size={96} /></button>
         <div className="wood px-2 py-1 text-right text-[11px] leading-tight">
           <div className="title font-bold">📍 {u.location}</div>
@@ -85,7 +87,7 @@ export default function Hud() {
       {/* lateral esquerda: missão */}
       <div className="pointer-events-auto absolute left-2 top-[5.9rem] z-30 w-[min(18rem,calc(100vw-1rem))]">
         <button className="wood w-full px-2 py-1 text-left text-xs" onClick={() => setQuestOpen((x) => !x)}>
-          <span className="title font-bold">📜 Missão · {pct}%</span> <span className="float-right">{questOpen ? '▾' : '▸'}</span>
+          <span className="title font-bold">📜 Missão · {pct}%</span> <span className="float-right">{!touch && <span className="mr-1 opacity-60">M</span>}{questOpen ? '▾' : '▸'}</span>
         </button>
         {questOpen && (
           <div className="parch mt-1 p-2 text-xs leading-snug fade-in">
