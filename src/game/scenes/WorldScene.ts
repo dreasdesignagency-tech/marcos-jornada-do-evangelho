@@ -10,7 +10,7 @@ import { commit, giveItem, hasItem, unlockAchievement, completeChapter } from '.
 import { hasFlag, setFlag, addFragment, CAVE } from '../../core/story';
 import { goChapter } from '../../ui/screens/Title';
 import { OBJ_GLOW, NEON_COLORS, drawDrone } from '../gfx/procgenReal';
-import { music, sfx } from '../../audio/audio';
+import { music, sfx, bleat, waterAmbience } from '../../audio/audio';
 import { Actor, WALK_SPEED, RUN_SPEED, CROUCH_SPEED } from '../systems/Actor';
 import { GALILEIA_MASK, GALILEIA_MASK_CELL } from '../maps/galileiaMask';
 
@@ -25,6 +25,7 @@ import { GalileiaAnim, FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
 let galAnim: GalileiaAnim | null = null;
 const TOUCH = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 import { buildMap, clearAround, type BuiltMap } from '../maps/builder';
+import { buildMapBorder, pickBorderTheme, type BorderInfo } from '../maps/border';
 import {
   buildTileset, drawObject, drawPickup, drawScroll, tileIndex, waterIndex, TILE_ORDER, VARIANTS, SOLID_TILES, PAL, T,
 } from '../gfx/procgen';
@@ -98,6 +99,10 @@ export class WorldScene extends Phaser.Scene {
   lastBlocked = 0;
   groundCtx?: CanvasRenderingContext2D;
   groundCache = new Map<string, number>();
+  sheepList: Phaser.GameObjects.Image[] = [];
+  border?: BorderInfo;
+  /** células de água (24 px) para o som de água */
+  waterCells = new Set<string>();
 
   constructor() {
     super('world');
@@ -123,6 +128,8 @@ export class WorldScene extends Phaser.Scene {
     this.carrying = undefined;
     this.groundCache = new Map();
     this.groundCtx = undefined;
+    this.sheepList = [];
+    this.waterCells = new Set();
   }
 
   get prog() {
@@ -145,7 +152,13 @@ export class WorldScene extends Phaser.Scene {
     this.walls = this.physics.add.staticGroup();
     if (this.def.map.kind === 'ref') this.buildRef();
     else this.buildProc();
+    // COLISÃO: a área explorável é o mapa; o jogador não sai dele (world bounds).
     this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
+    // VISUAL: margem decorativa em volta (floresta, penhasco, água ou muralha),
+    // larga o bastante para a câmera centralizar o jogador mesmo na borda.
+    const zNow = this.calcZoom();
+    const margin = Math.max(this.scale.width, this.scale.height) / zNow / 2 + this.cellW * 4;
+    this.border = buildMapBorder(this, pickBorderTheme(this.def), margin, MS);
 
     // jogador
     const s = store.save!;
@@ -157,6 +170,13 @@ export class WorldScene extends Phaser.Scene {
     if (this.layer) this.physics.add.collider(this.player.sprite, this.layer);
     // (a respiração em repouso agora é feita pelo próprio Actor, para todos os personagens)
     this.player.groundColorAt = (x, y) => this.groundColor(x, y);
+    if (this.sheepList.length) this.physics.add.collider(this.player.sprite, this.sheepList);
+    // som leve de água conforme a distância (riachos, lago)
+    if (this.waterCells.size) {
+      this.time.addEvent({ delay: 250, loop: true, callback: () => this.updateWaterSound() });
+      this.events.once('shutdown', () => waterAmbience(0));
+      this.events.once('destroy', () => waterAmbience(0));
+    }
     this.stamina = 1;
     this.exhausted = false;
     Object.assign(staminaInfo, { value: 1, exhausted: false, running: false });
@@ -173,10 +193,8 @@ export class WorldScene extends Phaser.Scene {
     cam.setBounds(0, 0, this.worldW, this.worldH);
     this.followPlayer();
     cam.setRoundPixels(true);
-    if (this.isCity) {
-      cam.setBackgroundColor(0x07060c);
-      this.player.setStrongShadow(true);
-    }
+    cam.setBackgroundColor(this.border?.bg ?? 0x1a120c);
+    if (this.isCity) this.player.setStrongShadow(true);
     this.fitZoom();
     this.scale.on('resize', () => this.fitZoom());
 
@@ -241,18 +259,21 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player.sprite, true, l, l);
   }
 
+  calcZoom() {
+    const z = Phaser.Math.Clamp(Math.min(this.scale.height / 380, this.scale.width / 520), 1.1, 3);
+    // cidade: câmera mais perto
+    return this.isCity ? Phaser.Math.Clamp(z * 1.4, 1.6, 4) : z;
+  }
+
   fitZoom() {
     const h = this.scale.height;
     const wdt = this.scale.width;
-    let z = Phaser.Math.Clamp(Math.min(h / 380, wdt / 520), 1.1, 3);
+    const z = this.calcZoom();
     const cam = this.cameras.main;
-    if (this.isCity) {
-      // cidade: câmera mais perto e personagem sempre no centro da tela,
-      // mesmo encostado nas bordas do mapa (o fundo além do mapa fica escuro)
-      z = Phaser.Math.Clamp(z * 1.4, 1.6, 4);
-      const padX = wdt / z / 2, padY = h / z / 2;
-      cam.setBounds(-padX, -padY, this.worldW + padX * 2, this.worldH + padY * 2);
-    }
+    // todas as fases: personagem sempre no centro da tela, mesmo encostado nas
+    // bordas do mapa (antes a câmera parava na borda e ele sumia atrás do HUD/minimapa)
+    const padX = wdt / z / 2, padY = h / z / 2;
+    cam.setBounds(-padX, -padY, this.worldW + padX * 2, this.worldH + padY * 2);
     cam.setZoom(z);
   }
 
@@ -345,7 +366,10 @@ export class WorldScene extends Phaser.Scene {
     const img = meta.frames ? this.add.sprite(x, y, key, 0) : this.add.image(x, y, key);
     img.setOrigin(0.5, 1).setScale(MS);
     img.setDepth(opts.flat ? -5000 + y : y);
-    if (opts.solid !== false && meta.body) {
+    if (o === 'sheep') {
+      // ovelhas pastam e andam devagar (colisão acompanha a ovelha)
+      this.animateSheep(img as Phaser.GameObjects.Image, x, y);
+    } else if (opts.solid !== false && meta.body) {
       const b = meta.body;
       const zw = b.w * MS, zh = b.h * MS;
       const z = this.add.zone(x, y - zh / 2 - (b.oy ?? 0) * MS, zw, zh);
@@ -376,6 +400,77 @@ export class WorldScene extends Phaser.Scene {
       this.tweens.add({ targets: img, angle: { from: -0.8, to: 0.8 }, yoyo: true, repeat: -1, duration: 1800 + Math.random() * 1400, ease: 'Sine.inOut', delay: Math.random() * 1000 });
     }
     return img;
+  }
+
+  /** Célula (24 px) está bloqueada por parede/água? Usado para as ovelhas não entrarem em nada. */
+  blockedAt(x: number, y: number) {
+    if (x < 8 || y < 8 || x > this.worldW - 8 || y > this.worldH - 8) return true;
+    if (this.layer) return !!this.layer.getTileAtWorldXY(x, y)?.collides;
+    const mc = GALILEIA_MASK_CELL * MS;
+    const ch = GALILEIA_MASK[Math.floor(y / mc)]?.[Math.floor(x / mc)];
+    return ch === '#' || ch === '~';
+  }
+
+  /** Ovelha: pasta (abaixa a cabeça), anda devagar perto de casa e bale quando você está perto. */
+  animateSheep(img: Phaser.GameObjects.Image, x: number, y: number) {
+    this.physics.add.existing(img);
+    const b = img.body as Phaser.Physics.Arcade.Body;
+    b.setImmovable(true);
+    b.moves = false;
+    b.setSize(12, 4).setOffset(3, 9);
+    this.sheepList.push(img);
+    const home = { x, y };
+    const R = this.cellW * 1.6; // não se afasta muito de onde nasceu
+    const next = (ms: number) => this.time.delayedCall(ms, act);
+    const act = () => {
+      if (!img.active || !this.scene.isActive()) return;
+      const pd = Phaser.Math.Distance.Between(img.x, img.y, this.player.x, this.player.y);
+      // balido: mais provável e mais alto quando você está perto
+      if (pd < this.cellW * 9 && Math.random() < (pd < this.cellW * 3 ? 0.45 : 0.2)) {
+        bleat(Phaser.Math.Clamp(1 - pd / (this.cellW * 9), 0, 1));
+        this.tweens.add({ targets: img, scaleY: MS * 1.06, duration: 120, yoyo: true });
+      }
+      const r = Math.random();
+      if (r < 0.35) {
+        // pastando: abaixa e levanta a cabeça algumas vezes
+        this.tweens.add({ targets: img, scaleY: MS * 0.93, scaleX: MS * 1.03, duration: 280, yoyo: true, hold: 260, repeat: 2, onComplete: () => next(800 + Math.random() * 1600) });
+        return;
+      }
+      if (r < 0.85) {
+        // anda devagar até um ponto livre perto de casa
+        for (let tries = 0; tries < 6; tries++) {
+          const a = Math.random() * Math.PI * 2, d = 8 + Math.random() * 22;
+          let tx = img.x + Math.cos(a) * d, ty = img.y + Math.sin(a) * d * 0.6;
+          if (Phaser.Math.Distance.Between(tx, ty, home.x, home.y) > R) { tx = (tx + home.x) / 2; ty = (ty + home.y) / 2; }
+          if (this.blockedAt(tx, ty) || Phaser.Math.Distance.Between(tx, ty, this.player.x, this.player.y) < this.cellW) continue;
+          const dist = Phaser.Math.Distance.Between(img.x, img.y, tx, ty);
+          img.setFlipX(tx < img.x); // a arte olha para a direita
+          const waddle = this.tweens.add({ targets: img, angle: { from: -3, to: 3 }, duration: 260, yoyo: true, repeat: -1 });
+          this.tweens.add({
+            targets: img, x: tx, y: ty, duration: (dist / 9) * 1000, ease: 'Sine.inOut', // ~9 px/s: bem devagar
+            onUpdate: () => img.setDepth(img.y),
+            onComplete: () => { waddle.remove(); img.setAngle(0); next(1500 + Math.random() * 3500); },
+          });
+          return;
+        }
+      }
+      next(1200 + Math.random() * 2500);
+    };
+    next(Math.random() * 3000);
+  }
+
+  /** Volume do som de água conforme a distância até a água mais próxima. */
+  updateWaterSound() {
+    if (!this.waterCells.size) return;
+    const c = 24, R = 9;
+    const cx = Math.floor(this.player.x / c), cy = Math.floor(this.player.y / c);
+    let best = Infinity;
+    for (let dy = -R; dy <= R; dy++) {
+      for (let dx = -R; dx <= R; dx++) {
+        if (this.waterCells.has(`${cx + dx},${cy + dy}`)) best = Math.min(best, Math.hypot(dx, dy));
+      }
+    }
+    waterAmbience(best === Infinity ? 0 : Phaser.Math.Clamp(1 - (best - 1) / (R - 1), 0, 1));
   }
 
   /** Onomatopeia de quadrinho que salta na tela ("PEGO!", "!"). */
@@ -438,6 +533,7 @@ export class WorldScene extends Phaser.Scene {
     GALILEIA_MASK.forEach((row, y) => {
       let x = 0;
       while (x < row.length) {
+        if (row[x] === '~') this.waterCells.add(`${x},${y}`); // mesma grade de 24 px
         if (row[x] === '#' || row[x] === '~') {
           let e = x;
           while (e < row.length && (row[e] === '#' || row[e] === '~')) e++;
@@ -488,6 +584,7 @@ export class WorldScene extends Phaser.Scene {
         if (t === 'water' || t === 'deep') {
           const edge = y > 0 && built.grid[y - 1][x] !== 'water' && built.grid[y - 1][x] !== 'deep';
           this.waterTiles.push({ x, y, deep: t === 'deep', edge });
+          this.waterCells.add(`${x},${y}`); // tile de 16 px × 1,5 = 24 px
           row.push(waterIndex(t === 'deep', 0, edge));
         } else row.push(tileIndex(t, r(x, y) % VARIANTS));
       }
@@ -1862,9 +1959,13 @@ export class WorldScene extends Phaser.Scene {
   }
 
   // ---------------- ILUMINAÇÃO E AMBIENTE ----------------
+  /** deslocamento da camada de luz (ela cobre também a margem decorativa) */
+  lightOff = 0;
   setupLighting() {
-    this.light = this.add.renderTexture(0, 0, this.worldW, this.worldH).setOrigin(0).setDepth(9000);
-    this.overlay = this.add.rectangle(0, 0, this.worldW, this.worldH, 0xffffff, 0).setOrigin(0).setDepth(8990);
+    const M = Math.ceil(this.border?.margin ?? 0);
+    this.lightOff = M;
+    this.light = this.add.renderTexture(-M, -M, this.worldW + 2 * M, this.worldH + 2 * M).setOrigin(0).setDepth(9000);
+    this.overlay = this.add.rectangle(-M, -M, this.worldW + 2 * M, this.worldH + 2 * M, 0xffffff, 0).setOrigin(0).setDepth(8990);
     this.setAmbience(this.def.map.ambience);
   }
 
@@ -1903,11 +2004,12 @@ export class WorldScene extends Phaser.Scene {
     this.light.setVisible(true);
     const v = cam.worldView;
     this.light.clear();
-    this.light.fill(this.lightColor, this.lightAlpha, v.x - 50, v.y - 50, v.width + 100, v.height + 100);
+    const o = this.lightOff; // coordenadas do mundo → coordenadas da camada de luz
+    this.light.fill(this.lightColor, this.lightAlpha, v.x - 50 + o, v.y - 50 + o, v.width + 100, v.height + 100);
     if (!this.brush) this.brush = this.make.image({ key: 'light', add: false });
     const pl = this.brush;
     const stamp = (x: number, y: number, r: number) => {
-      pl.setScale((r * 2) / 128).setPosition(x, y);
+      pl.setScale((r * 2) / 128).setPosition(x + o, y + o);
       this.light!.erase(pl);
     };
     stamp(this.player.x, this.player.y - 20, 120);

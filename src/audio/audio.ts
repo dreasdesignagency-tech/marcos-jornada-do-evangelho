@@ -268,6 +268,76 @@ export function sfx(name: Sfx) {
 }
 
 
+// ---------- ovelhas ----------
+/** Balido de ovelha ("mééé"), com volume de 0 a 1 (mais baixo quando está longe). */
+export function bleat(v = 1) {
+  const c = ensure();
+  if (!c || vol.sfx <= 0 || v <= 0.02) return;
+  const t = c.currentTime;
+  const base = 280 + Math.random() * 70;
+  const o = c.createOscillator();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(base * 1.08, t);
+  o.frequency.linearRampToValueAtTime(base, t + 0.12);
+  o.frequency.linearRampToValueAtTime(base * 0.94, t + 0.6);
+  // tremido típico da voz da ovelha
+  const lfo = c.createOscillator();
+  lfo.frequency.value = 7 + Math.random() * 2;
+  const lg = c.createGain();
+  lg.gain.value = base * 0.06;
+  lfo.connect(lg).connect(o.frequency);
+  // "boca": filtro de formante deixa o som anasalado
+  const f1 = c.createBiquadFilter();
+  f1.type = 'bandpass'; f1.frequency.value = 950; f1.Q.value = 2.2;
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 2600;
+  const g = c.createGain();
+  const peak = 0.22 * v;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + 0.06);
+  g.gain.setValueAtTime(peak, t + 0.18);
+  g.gain.exponentialRampToValueAtTime(peak * 0.5, t + 0.3);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+  o.connect(f1).connect(lp).connect(g).connect(sfxBus);
+  o.start(t); lfo.start(t);
+  o.stop(t + 0.7); lfo.stop(t + 0.7);
+}
+
+// ---------- água (riacho/lago perto do jogador) ----------
+let water: { g: GainNode; src: AudioBufferSourceNode } | null = null;
+/** Som leve e contínuo de água; `level` de 0 (longe/mudo) a 1 (na beira da água). */
+export function waterAmbience(level: number) {
+  const c = ensure();
+  if (!c) return;
+  if (!water) {
+    if (level <= 0) return;
+    const len = c.sampleRate * 3;
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    // ruído "marrom" (mais grave) = água correndo, não chiado
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+    const src = c.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 650; bp.Q.value = 0.7;
+    // borbulhar: o volume oscila devagar
+    const wob = c.createGain(); wob.gain.value = 0.75;
+    const l1 = c.createOscillator(); l1.frequency.value = 0.35;
+    const l2 = c.createOscillator(); l2.frequency.value = 1.9;
+    const lg1 = c.createGain(); lg1.gain.value = 0.18;
+    const lg2 = c.createGain(); lg2.gain.value = 0.07;
+    l1.connect(lg1).connect(wob.gain); l2.connect(lg2).connect(wob.gain);
+    const g = c.createGain(); g.gain.value = 0;
+    src.connect(bp).connect(wob).connect(g).connect(sfxBus);
+    src.start(); l1.start(); l2.start();
+    water = { g, src };
+  }
+  const t = c.currentTime;
+  water.g.gain.cancelScheduledValues(t);
+  water.g.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.07, t, 0.4); // bem suave
+}
+
 // ---------- chuva contínua (mundo real) ----------
 let rainStop: (() => void) | null = null;
 /** Liga/desliga o som de chuva ácida (ruído filtrado em loop). fadeMs controla a transição. */

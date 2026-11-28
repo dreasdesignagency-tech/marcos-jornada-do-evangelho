@@ -7,7 +7,42 @@ export const FH = 48;
 
 let base: ImageData | null = null;
 let mask: ImageData | null = null;
+/** região de cada pixel (máscara já corrigida) */
+let labels: Uint8Array | null = null;
 let meanLum: number[] = [];
+
+/**
+ * A máscara marca alguns pixels do queixo/boca como "túnica" (3) e as sombras
+ * da mandíbula como "couro" (5). Aí, ao trocar a cor da jaqueta, o rosto mudava
+ * junto (pixels escuros no rosto). Aqui esses pixels voltam a ser pele (2).
+ */
+function fixLabels(b: ImageData, m: ImageData): Uint8Array {
+  const W = b.width, H = b.height;
+  const lab = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p++) lab[p] = Math.round(m.data[p * 4] / 40);
+  const HEAD_FROM = 17, HEAD_TO = 25; // linhas do rosto (abaixo do cabelo, acima da gola)
+  for (let row = 0; row < 3; row++) { // frente, esquerda, direita (de costas só aparece cabelo)
+    for (let col = 0; col < W / FW; col++) {
+      for (let fy = HEAD_FROM; fy <= HEAD_TO; fy++) {
+        const y = row * FH + fy;
+        // contorno do rosto nesta linha e na de cima: do primeiro ao último pixel de pele
+        let minX = Infinity, maxX = -Infinity;
+        for (const yy of [y - 1, y]) {
+          for (let fx = 0; fx < FW; fx++) {
+            if (lab[yy * W + col * FW + fx] === 2) { minX = Math.min(minX, fx); maxX = Math.max(maxX, fx); }
+          }
+        }
+        for (let fx = 0; fx < FW; fx++) {
+          const p = y * W + col * FW + fx;
+          if (b.data[p * 4 + 3] < 128) continue;
+          if (lab[p] === 3) lab[p] = 2; // túnica nunca fica no rosto
+          else if (lab[p] === 5 && fx >= minX - 1 && fx <= maxX + 1) lab[p] = 2; // sombra do queixo
+        }
+      }
+    }
+  }
+  return lab;
+}
 let loading: Promise<void> | null = null;
 
 function loadImg(src: string) {
@@ -38,11 +73,12 @@ export function loadBase() {
     ]).then(([b, m]) => {
       base = toData(b);
       mask = toData(m);
+      labels = fixLabels(base, mask);
       const sum = new Array(7).fill(0);
       const cnt = new Array(7).fill(0);
       for (let i = 0; i < base.data.length; i += 4) {
         if (base.data[i + 3] < 128) continue;
-        const L = Math.round(mask.data[i] / 40);
+        const L = labels[i / 4];
         sum[L] += lum(base.data[i], base.data[i + 1], base.data[i + 2]);
         cnt[L]++;
       }
@@ -79,8 +115,8 @@ export function recolor(look: Look): HTMLCanvasElement {
     const r = base.data[i], gg = base.data[i + 1], b = base.data[i + 2], a = base.data[i + 3];
     out.data[i + 3] = a < 128 ? 0 : 255;
     if (a < 128) continue;
-    let L = Math.round(mask.data[i] / 40);
     const p = i / 4;
+    let L = labels ? labels[p] : Math.round(mask.data[i] / 40);
     const x = p % W, y = Math.floor(p / W);
     const fy = y % FH, row = Math.floor(y / FH);
     let t = targets[L];
