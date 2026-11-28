@@ -81,7 +81,26 @@ export interface UiState {
   letter: string | null;
   /** alerta do sistema (linhas digitadas, estilo terminal) */
   alert: { lines: string[]; tone: 'info' | 'danger' | 'legend'; resolve: () => void } | null;
+  /** cutscene em quadrinhos (HQ vintage) */
+  comic?: { pages: ComicPage[]; resolve: () => void } | null;
 }
+
+/** Um quadro da HQ: imagem (foto da cena), caixa de narração e/ou balão de fala. */
+export interface ComicPanel {
+  img?: string;
+  /** narração (caixa amarela no canto do quadro) */
+  caption?: string;
+  /** quem fala (id) e o que diz (balão) */
+  who?: string;
+  text?: string;
+  /** referência bíblica da fala */
+  ref?: string;
+  /** onomatopeia ("BZZZT!", "PLAFT!") */
+  sfx?: string;
+  /** ocupa a largura toda da página */
+  wide?: boolean;
+}
+export interface ComicPage { panels: ComicPanel[] }
 
 const KEY = 'marcos-jornada-save-v1';
 const REC_KEY = 'marcos-jornada-records-v1';
@@ -217,9 +236,17 @@ class Store {
   systemAlert(lines: string[], tone: 'info' | 'danger' | 'legend' = 'info'): Promise<void> {
     return new Promise((resolve) => this.setUi({ alert: { lines, tone, resolve } }));
   }
+  /** Mostra uma cutscene em quadrinhos e resolve quando o jogador termina de ler. */
+  comic(pages: ComicPage[]): Promise<void> {
+    return new Promise((resolve) => {
+      const ps = pages.filter((p) => p.panels.length);
+      if (!ps.length) return resolve();
+      this.setUi({ comic: { pages: ps, resolve } });
+    });
+  }
   get blocking() {
     const u = this.ui;
-    return !!(u.dialog || u.panel || u.message || u.minigame || u.cinematic || u.neural || u.letter || u.alert);
+    return !!(u.dialog || u.panel || u.message || u.minigame || u.cinematic || u.neural || u.letter || u.alert || u.comic);
   }
 }
 

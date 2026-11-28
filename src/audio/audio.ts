@@ -207,7 +207,8 @@ export function music(mood: MusicMood | null) {
   };
 }
 
-export type Sfx = 'blip' | 'item' | 'quest' | 'step' | 'scroll' | 'achievement' | 'error' | 'select' | 'open' | 'thunder' | 'chime' | 'pray' | 'splash' | 'glitch' | 'boot';
+export type Sfx = 'blip' | 'item' | 'quest' | 'step' | 'scroll' | 'achievement' | 'error' | 'select' | 'open' | 'thunder' | 'chime' | 'pray' | 'splash' | 'glitch' | 'boot'
+  | 'beep' | 'alarm' | 'caught' | 'page';
 
 export function sfx(name: Sfx) {
   const c = ensure();
@@ -255,6 +256,14 @@ export function sfx(name: Sfx) {
     case 'splash': noise(0.4, 0.2, 1800); break;
     case 'chime': [1046, 1318, 1568].forEach((f, i) => tone(f, 0.8, 'sine', 0.05, i * 0.12)); break;
     case 'pray': [392, 494, 587].forEach((f) => tone(f, 1.6, 'sine', 0.035)); break;
+    // drone detectou: dois bipes agudos
+    case 'beep': tone(1760, 0.07, 'square', 0.045); tone(1760, 0.07, 'square', 0.045, 0.11); break;
+    // guarda viu: sirene curta subindo e descendo
+    case 'alarm': [660, 990, 660, 990].forEach((f, i) => tone(f, 0.14, 'sawtooth', 0.04, i * 0.14)); break;
+    // pego pelos guardas
+    case 'caught': tone(330, 0.12, 'square', 0.07); tone(247, 0.14, 'square', 0.07, 0.12); tone(165, 0.4, 'square', 0.07, 0.26); break;
+    // virar a página do quadrinho
+    case 'page': noise(0.18, 0.08, 3200); break;
   }
 }
 

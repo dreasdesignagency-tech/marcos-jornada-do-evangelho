@@ -14,6 +14,7 @@ import Minigame from './minigames/Minigame';
 import SystemAlert from './overlays/SystemAlert';
 import NeuralLink from './overlays/NeuralLink';
 import Letter from './overlays/Letter';
+import Comic from './overlays/Comic';
 import { getChapter } from '../data/chapters';
 import { rainAmbience } from '../audio/audio';
 
@@ -88,8 +89,8 @@ export default function GameScreen() {
       <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 bg-black transition-all duration-700 ${u.cutscene ? 'h-[9vh]' : 'h-0'}`} />
       <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-black transition-all duration-700 ${u.cutscene ? 'h-[9vh]' : 'h-0'}`} />
       {!u.cutscene && !u.message && <Hud />}
-      {!u.cutscene && !u.message && !u.panel && !u.dialog && !u.minigame && !u.alert && !u.neural && !u.letter && <Stamina />}
-      {!u.cutscene && !u.message && !u.panel && !u.dialog && !u.minigame && !u.alert && !u.neural && !u.letter && <Touch />}
+      {!u.cutscene && !u.message && !u.panel && !u.dialog && !u.minigame && !u.alert && !u.neural && !u.letter && !u.comic && <Stamina />}
+      {!u.cutscene && !u.message && !u.panel && !u.dialog && !u.minigame && !u.alert && !u.neural && !u.letter && !u.comic && <Touch />}
       <Dialogue />
       <Panels />
       {u.message && <Message />}
@@ -97,6 +98,7 @@ export default function GameScreen() {
       <Cinematic />
       <SystemAlert />
       <Letter />
+      <Comic />
       <NeuralLink />
       <div className="pointer-events-none absolute left-1/2 top-24 z-50 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:top-20">
         {u.toast.map((t) => (

@@ -4,7 +4,7 @@ import type { ChapterDef, StepDef, NpcDef, SceneAction, Pt, Line, ChallengeDef, 
 import { CHAPTERS, getChapter } from '../../data/chapters';
 import { resolveLook, LOOKS } from '../../data/looks';
 import { ITEMS } from '../../data/items';
-import { store } from '../../core/store';
+import { store, type ComicPanel, type ComicPage } from '../../core/store';
 import { bus, worldInfo, staminaInfo, touchInput } from '../../core/bus';
 import { commit, giveItem, hasItem, unlockAchievement, completeChapter } from '../../core/progression';
 import { hasFlag, setFlag, addFragment, CAVE } from '../../core/story';
@@ -171,8 +171,12 @@ export class WorldScene extends Phaser.Scene {
     // câmera
     const cam = this.cameras.main;
     cam.setBounds(0, 0, this.worldW, this.worldH);
-    cam.startFollow(this.player.sprite, true, 0.12, 0.12);
+    this.followPlayer();
     cam.setRoundPixels(true);
+    if (this.isCity) {
+      cam.setBackgroundColor(0x07060c);
+      this.player.setStrongShadow(true);
+    }
     this.fitZoom();
     this.scale.on('resize', () => this.fitZoom());
 
@@ -214,17 +218,42 @@ export class WorldScene extends Phaser.Scene {
       store.setUi({ cinematic: st ? { title: this.def.title, sub: this.def.ref } : { title: `Capítulo ${this.def.n} — ${this.def.title}`, sub: `${this.def.ref} · ${this.def.setting}` } });
       const off = bus.on('cinematic-closed', async () => {
         off();
-        await store.dialog([{ who: 'narrador', text: this.def.intro }]);
+        // fases da história abrem como HQ vintage; o resto continua igual
+        if (st && this.def.intro) {
+          await this.delay(350); // deixa a cena aparecer antes da "foto"
+          await this.comicIntro(this.def.intro);
+        } else {
+          await store.dialog([{ who: 'narrador', text: this.def.intro }]);
+        }
         this.busy = false;
       });
     }
   }
 
+  /** Fase da cidade com chuva (mundo real, ao ar livre). */
+  get isCity() {
+    return this.def.story?.world === 'real' && this.def.story?.rain !== false && this.def.map.ambience === 'neon';
+  }
+
+  /** Câmera segue o jogador (na cidade: mais rápida, para ele não se perder). */
+  followPlayer() {
+    const l = this.isCity ? 0.2 : 0.12;
+    this.cameras.main.startFollow(this.player.sprite, true, l, l);
+  }
+
   fitZoom() {
     const h = this.scale.height;
     const wdt = this.scale.width;
-    const z = Phaser.Math.Clamp(Math.min(h / 380, wdt / 520), 1.1, 3);
-    this.cameras.main.setZoom(z);
+    let z = Phaser.Math.Clamp(Math.min(h / 380, wdt / 520), 1.1, 3);
+    const cam = this.cameras.main;
+    if (this.isCity) {
+      // cidade: câmera mais perto e personagem sempre no centro da tela,
+      // mesmo encostado nas bordas do mapa (o fundo além do mapa fica escuro)
+      z = Phaser.Math.Clamp(z * 1.4, 1.6, 4);
+      const padX = wdt / z / 2, padY = h / z / 2;
+      cam.setBounds(-padX, -padY, this.worldW + padX * 2, this.worldH + padY * 2);
+    }
+    cam.setZoom(z);
   }
 
   // ---------------- TEXTURAS ----------------
@@ -347,6 +376,15 @@ export class WorldScene extends Phaser.Scene {
       this.tweens.add({ targets: img, angle: { from: -0.8, to: 0.8 }, yoyo: true, repeat: -1, duration: 1800 + Math.random() * 1400, ease: 'Sine.inOut', delay: Math.random() * 1000 });
     }
     return img;
+  }
+
+  /** Onomatopeia de quadrinho que salta na tela ("PEGO!", "!"). */
+  comicBurst(text: string, x: number, y: number, color = '#ffe066') {
+    const t = this.add.text(x, y, text, {
+      fontFamily: '"Bangers", "Impact", sans-serif', fontSize: '30px', color, stroke: '#140a06', strokeThickness: 7, resolution: 3,
+    }).setOrigin(0.5).setDepth(9600).setScale(0.2).setAngle(-8);
+    this.tweens.add({ targets: t, scale: 1, angle: 4, duration: 220, ease: 'Back.out' });
+    this.tweens.add({ targets: t, alpha: 0, y: y - 24, delay: 900, duration: 500, onComplete: () => t.destroy() });
   }
 
   /** Visor vermelho brilhante dos guardas armados. */
@@ -1189,6 +1227,10 @@ export class WorldScene extends Phaser.Scene {
         rt.need = 1;
         rt.data.caught = 0;
         rt.data.grace = 0;
+        rt.data.alert = 0; // segundos de alerta (guardas perseguindo)
+        rt.data.lastSeen = null as null | { x: number; y: number };
+        rt.data.beepT = 0;
+        rt.data.warned = false;
         rt.data.cones = this.add.graphics().setDepth(-3500);
         rt.objs.push(rt.data.cones);
         rt.data.guards = d.guards.map((gd, i) => {
@@ -1349,55 +1391,100 @@ export class WorldScene extends Phaser.Scene {
         break;
       }
       case 'stealth': {
+        // Furtividade: drones APITAM quando veem você e chamam os guardas;
+        // guardas que veem você correm atrás; se um guarda te ALCANÇAR, o beco recomeça.
+        // Agachado (C), os drones e guardas enxergam menos longe.
+        const hide = this.player.crouched ? 0.7 : 1;
         const R = d.range * this.cellW;
         const g = rt.data.cones as Phaser.GameObjects.Graphics;
         g.clear();
         rt.data.grace = Math.max(0, rt.data.grace - dt);
-        let seen = false;
+        rt.data.alert = Math.max(0, rt.data.alert - dt);
+        rt.data.beepT = Math.max(0, rt.data.beepT - dt);
+        const alerted = rt.data.alert > 0;
+        let droneSees = false, guardSees = false, caught = false;
         for (const gu of rt.data.guards) {
-          const tgt = gu.pts[gu.i];
+          gu.t += dt;
+          // guardas em alerta correm até onde você foi visto; senão, seguem a ronda
+          const chase = gu.kind !== 'drone' && alerted && rt.data.lastSeen;
+          const tgt = chase ? rt.data.lastSeen : gu.pts[gu.i];
           const dx = tgt.x - gu.x, dy = tgt.y - gu.y;
           const dd = Math.hypot(dx, dy);
-          if (dd < 4) {
+          if (!chase && dd < 4) {
             if (gu.i + gu.dir >= gu.pts.length || gu.i + gu.dir < 0) gu.dir *= -1;
             gu.i += gu.dir;
-          } else {
-            gu.x += (dx / dd) * gu.speed * dt;
-            gu.y += (dy / dd) * gu.speed * dt;
-            const want = Math.atan2(dy, dx);
-            gu.ang = Phaser.Math.Angle.RotateTo(gu.ang, want, 4 * dt);
+          } else if (dd > 2) {
+            const sp = gu.speed * (chase ? 1.9 : 1);
+            gu.x += (dx / dd) * sp * dt;
+            gu.y += (dy / dd) * sp * dt;
+            gu.ang = Phaser.Math.Angle.RotateTo(gu.ang, Math.atan2(dy, dx), (chase ? 7 : 4) * dt);
           }
-          gu.t += dt;
           if (gu.kind === 'drone') {
             const sweep = gu.ang + Math.sin(gu.t * 1.6) * 0.5;
             const sx = gu.x + Math.cos(sweep) * R * 0.45, sy = gu.y + Math.sin(sweep) * R * 0.45;
-            gu.spr!.setPosition(gu.x, gu.y - 60).setFrame(Math.floor(gu.t * 10) % 2);
+            const rr = R * 0.42 * hide;
+            const sees = rt.data.grace <= 0 && Phaser.Math.Distance.Between(px, py, sx, sy) < rr;
+            if (sees) droneSees = true;
+            gu.spr!.setPosition(gu.x, gu.y - 60).setFrame(Math.floor(gu.t * 10) % 2).setTint(sees ? 0xffe066 : 0xffffff);
             gu.shadowE!.setPosition(gu.x, gu.y);
-            g.fillStyle(0xff2a3a, 0.22).fillCircle(sx, sy, R * 0.42);
-            g.lineStyle(2, 0xff2a3a, 0.5).strokeCircle(sx, sy, R * 0.42);
-            if (Phaser.Math.Distance.Between(px, py, sx, sy) < R * 0.42) seen = true;
+            const col = sees ? (Math.floor(gu.t * 8) % 2 ? 0xffe066 : 0xff2a3a) : 0xff2a3a;
+            g.fillStyle(col, sees ? 0.34 : 0.22).fillCircle(sx, sy, rr);
+            g.lineStyle(2, col, 0.6).strokeCircle(sx, sy, rr);
           } else {
             const a = gu.actor!;
             a.sprite.setPosition(gu.x, gu.y);
-            if (dd < 4) a.walk(0, 0); else a.walk(Math.cos(gu.ang) * 30, Math.sin(gu.ang) * 30);
+            if (dd < 4) a.walk(0, 0); else a.walk(Math.cos(gu.ang) * (chase ? 70 : 30), Math.sin(gu.ang) * (chase ? 70 : 30));
+            a.running = !!chase;
             (a.sprite.body as Phaser.Physics.Arcade.Body).setVelocity(0, 0);
             const half = 0.5;
-            g.fillStyle(0xff2a3a, 0.2).beginPath().moveTo(gu.x, gu.y - 14)
-              .arc(gu.x, gu.y - 14, R, gu.ang - half, gu.ang + half).closePath().fillPath();
+            const rr = R * hide;
+            g.fillStyle(chase ? 0xff8a1a : 0xff2a3a, chase ? 0.26 : 0.2).beginPath().moveTo(gu.x, gu.y - 14)
+              .arc(gu.x, gu.y - 14, rr, gu.ang - half, gu.ang + half).closePath().fillPath();
             const pd = Phaser.Math.Distance.Between(px, py, gu.x, gu.y);
             const pa = Math.atan2(py - gu.y, px - gu.x);
-            if (pd < R && Math.abs(Phaser.Math.Angle.Wrap(pa - gu.ang)) < half) seen = true;
+            if (rt.data.grace <= 0 && pd < rr && Math.abs(Phaser.Math.Angle.Wrap(pa - gu.ang)) < half) guardSees = true;
+            if (rt.data.grace <= 0 && pd < this.cellW * 0.9) caught = true; // alcançou você
           }
         }
-        if (seen && rt.data.grace <= 0) {
+        if (caught) {
+          // pego: o beco recomeça do início (patrulhas voltam ao lugar)
           rt.data.caught++;
-          rt.data.grace = 1.6;
+          rt.data.grace = 1.5;
+          rt.data.alert = 0;
+          rt.data.lastSeen = null;
+          rt.data.warned = false;
+          for (const gu of rt.data.guards) {
+            gu.x = gu.pts[0].x; gu.y = gu.pts[0].y; gu.i = Math.min(1, gu.pts.length - 1); gu.dir = 1; gu.ang = 0;
+          }
           const st = this.w(d.start);
-          this.cameras.main.flash(260, 255, 40, 60);
-          this.cameras.main.shake(260, 0.006);
-          sfx('error');
-          store.toast('Uma patrulha viu você! Volte e tente outra rota.', '🚨');
+          this.player.walk(0, 0);
           this.player.teleport(st.x, st.y);
+          this.cameras.main.flash(300, 255, 40, 60);
+          this.cameras.main.shake(300, 0.008);
+          sfx('caught');
+          this.comicBurst('PEGO!', st.x, st.y - 70, '#ff3a3a');
+          store.toast('Os guardas pegaram você! Recomece do início do beco.', '🚨');
+          break;
+        }
+        if (droneSees || guardSees) {
+          if (!alerted || !rt.data.warned) {
+            rt.data.warned = true;
+            if (guardSees) { sfx('alarm'); this.comicBurst('!', px, py - 70, '#ffb020'); store.toast('Um guarda viu você! Corra e se esconda!', '🚨'); }
+            else store.toast('Um drone viu você! Os guardas estão vindo — esconda-se!', '📡');
+          }
+          if (droneSees && rt.data.beepT <= 0) { sfx('beep'); rt.data.beepT = 0.32; }
+          rt.data.alert = 3.5;
+          rt.data.lastSeen = { x: px, y: py };
+        } else if (!alerted && rt.data.warned) {
+          // perderam você de vista: patrulhas voltam ao ponto mais próximo da ronda
+          rt.data.warned = false;
+          for (const gu of rt.data.guards) {
+            if (gu.kind === 'drone') continue;
+            let best = 0, bd = Infinity;
+            gu.pts.forEach((p: { x: number; y: number }, k: number) => { const dd = Phaser.Math.Distance.Between(gu.x, gu.y, p.x, p.y); if (dd < bd) { bd = dd; best = k; } });
+            gu.i = best;
+          }
+          store.toast('Despistou as patrulhas…', '🤫');
         }
         const goal = this.w(d.goal);
         if (Phaser.Math.Distance.Between(px, py, goal.x, goal.y) < this.cellW * 1.6) {
@@ -1487,12 +1574,90 @@ export class WorldScene extends Phaser.Scene {
     // chamado ao fechar a mensagem; nada a fazer além de atualizar marcador
   }
 
+  // ---------------- QUADRINHOS (HQ vintage) ----------------
+  /** Foto da tela do jogo neste instante (espera clarões/tremores da câmera acabarem). */
+  async snapshot(): Promise<HTMLImageElement | null> {
+    const cam = this.cameras.main;
+    for (let i = 0; i < 40 && (cam.flashEffect.isRunning || cam.fadeEffect.isRunning || cam.shakeEffect.isRunning); i++) await this.delay(50);
+    await this.delay(60); // um quadro limpo
+    return new Promise((res) => {
+      try {
+        this.game.renderer.snapshot((img) => res(img instanceof HTMLImageElement ? img : null), 'image/png');
+      } catch { res(null); }
+    });
+  }
+
+  /** Recorta da foto um quadro em volta de um ponto do mundo (close no personagem). */
+  cropShot(shot: HTMLImageElement | null, wx?: number, wy?: number, wide = false): string | undefined {
+    if (!shot) return undefined;
+    const cam = this.cameras.main;
+    const W = shot.width, H = shot.height;
+    let w = W, h = H, x = 0, y = 0;
+    if (!wide && wx !== undefined && wy !== undefined) {
+      w = Math.min(W, Math.round(H * 0.62 * 1.3));
+      h = Math.min(H, Math.round(H * 0.62));
+      const sx = (wx - cam.worldView.x) * cam.zoom, sy = (wy - cam.worldView.y) * cam.zoom;
+      x = Phaser.Math.Clamp(Math.round(sx - w / 2), 0, W - w);
+      y = Phaser.Math.Clamp(Math.round(sy - h * 0.45), 0, H - h);
+    }
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d')!.drawImage(shot, x, y, w, h, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.85);
+  }
+
+  /** Transforma falas/narrações em páginas de HQ (até 3 quadros por página). */
+  async comicLines(lines: { who?: string; text: string; ref?: string }[], sfxWord?: string) {
+    if (!lines.length) return;
+    const shot = await this.snapshot();
+    const panels: ComicPanel[] = lines.map((l, i) => {
+      const narr = !l.who || l.who === 'narrador';
+      const actor = l.who === 'marcos' ? this.player : l.who ? this.npcs.get(l.who) : undefined;
+      const img = actor && !actor.hidden ? this.cropShot(shot, actor.x, actor.y - 26) : this.cropShot(shot, undefined, undefined, true);
+      const p: ComicPanel = narr ? { img, caption: l.text, ref: l.ref, wide: true } : { img, who: l.who, text: l.text, ref: l.ref };
+      if (i === 0 && sfxWord) p.sfx = sfxWord;
+      return p;
+    });
+    const pages: ComicPage[] = [];
+    for (let i = 0; i < panels.length; i += 3) pages.push({ panels: panels.slice(i, i + 3) });
+    await store.comic(pages);
+  }
+
+  /** Abertura de fase da história como HQ: plano geral + close no personagem. */
+  async comicIntro(text: string) {
+    const parts = text.match(/[^.!?…]+[.!?…]+["”]?\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? [text];
+    const groups: string[] = [];
+    const per = Math.ceil(parts.length / Math.min(3, parts.length));
+    for (let i = 0; i < parts.length; i += per) groups.push(parts.slice(i, i + per).join(' '));
+    const shot = await this.snapshot();
+    const panels: ComicPanel[] = groups.map((g, i) => ({
+      img: i === 1 ? this.cropShot(shot, this.player.x, this.player.y - 26) : this.cropShot(shot, undefined, undefined, true),
+      caption: g,
+      wide: i === 0,
+      sfx: i === 0 && this.isCity ? 'SHHHH…' : undefined,
+    }));
+    await store.comic([{ panels }]);
+  }
+
   // ---------------- CUTSCENES ----------------
   async playScene(actions: SceneAction[]) {
     store.setUi({ cutscene: true });
     const cam = this.cameras.main;
+    // fases da história: as falas viram páginas de HQ vintage
+    const asComic = !!this.def.story;
+    const buf: { who?: string; text: string; ref?: string }[] = [];
+    const flush = async () => {
+      if (!buf.length) return;
+      const lines = buf.splice(0);
+      await this.comicLines(lines);
+    };
     try {
       for (const a of actions) {
+        if (asComic && (a.t === 'say' || a.t === 'narr')) {
+          buf.push({ who: a.t === 'say' ? a.who : 'narrador', text: a.text, ref: a.ref });
+          continue;
+        }
+        await flush();
         switch (a.t) {
           case 'say': await store.dialog([{ who: a.who, text: a.text, ref: a.ref }]); break;
           case 'narr': await store.dialog([{ who: 'narrador', text: a.text, ref: a.ref }]); break;
@@ -1509,7 +1674,7 @@ export class WorldScene extends Phaser.Scene {
             if (a.to === 'player') {
               cam.pan(this.player.x, this.player.y, a.ms ?? 700, 'Sine.easeInOut');
               await this.delay(a.ms ?? 700);
-              cam.startFollow(this.player.sprite, true, 0.12, 0.12);
+              this.followPlayer();
             } else {
               cam.stopFollow();
               const p = this.w(a.to);
@@ -1542,8 +1707,9 @@ export class WorldScene extends Phaser.Scene {
           case 'pose': this.pose(a.pose); await this.delay(600); break;
         }
       }
+      await flush();
     } finally {
-      cam.startFollow(this.player.sprite, true, 0.12, 0.12);
+      this.followPlayer();
       store.setUi({ cutscene: false });
     }
   }
@@ -1820,9 +1986,20 @@ export class WorldScene extends Phaser.Scene {
       const sh = this.add.ellipse(x0, y + 70, 22, 8, 0x000000, 0.35).setDepth(-4000);
       let f = 0;
       const ev = this.time.addEvent({ delay: 90, loop: true, callback: () => d.setFrame((f = 1 - f)) });
+      // se o holofote passar por você, o drone APITA (esconda-se fora da luz!)
+      let warned = false, beepAt = 0;
+      const watch = () => {
+        const sees = !this.busy && !store.blocking && !this.ch && !this.player.hidden
+          && Phaser.Math.Distance.Between(this.player.x, this.player.y, spot.x, spot.y) < (this.player.crouched ? 30 : 44);
+        spot.setTint(sees ? 0xffe066 : 0xff3a4a).setAlpha(sees ? 0.55 : 0.35);
+        d.setTint(sees ? 0xffe066 : 0xffffff);
+        if (!sees) return;
+        if (this.time.now > beepAt) { sfx('beep'); beepAt = this.time.now + 320; }
+        if (!warned) { warned = true; store.toast('Um drone de vigilância viu você! Saia da luz e se esconda.', '📡'); }
+      };
       this.tweens.add({
         targets: [d, spot, sh], x: dir > 0 ? this.worldW + 60 : -60, duration: 14000 + Math.random() * 6000,
-        onUpdate: () => { spot.y = d.y + 60; sh.y = d.y + 70; },
+        onUpdate: () => { spot.y = d.y + 60; sh.y = d.y + 70; watch(); },
         onComplete: () => { ev.remove(); d.destroy(); spot.destroy(); sh.destroy(); },
       });
       this.tweens.add({ targets: d, y: y + 18, yoyo: true, repeat: -1, duration: 1400, ease: 'Sine.inOut' });

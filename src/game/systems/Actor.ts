@@ -144,6 +144,23 @@ export class Actor {
     this.sprite.setData('actor', this);
   }
 
+  /** sombra suave extra (fases escuras, como a cidade com chuva) */
+  private softShadow?: Phaser.GameObjects.Image;
+
+  /** Sombra bem marcada: elipse escura + penumbra suave em volta dos pés. */
+  setStrongShadow(on = true) {
+    if (on) {
+      this.shadow.setFillStyle(0x000000, 0.62).setSize(24 * this.baseScale, 9 * this.baseScale);
+      if (!this.softShadow && this.scene.textures.exists('light')) {
+        this.softShadow = this.scene.add.image(this.x, this.y, 'light').setTint(0x000000).setAlpha(0.55);
+      }
+    } else {
+      this.shadow.setFillStyle(0x1e140a, 0.3).setSize(20 * this.baseScale, 7 * this.baseScale);
+      this.softShadow?.destroy();
+      this.softShadow = undefined;
+    }
+  }
+
   get x() { return this.sprite.x; }
   get y() { return this.sprite.y; }
   get airborne() { return this.jumpPhase !== 'ground'; }
@@ -376,7 +393,7 @@ export class Actor {
           this.phaseT = 0;
           this.vz = JUMP_V;
           this.crouchLevel = 0;
-          this.burstDust(8, 14, 1.1);
+          this.burstDust(4, 14, 1.0); // poeira do pulo reduzida pela metade
           this.airRing(1.5, 0.55);
           for (let i = 0; i < 3; i++) this.windLine(0.8);
         }
@@ -390,7 +407,7 @@ export class Actor {
           this.vz = 0;
           this.jumpPhase = 'land';
           this.phaseT = 0;
-          this.burstDust(12, 20, 1.25);
+          this.burstDust(6, 20, 1.1); // poeira da aterrissagem reduzida pela metade
           this.airRing(2, 0.7);
           return { sx: 1.14, sy: 0.88 };
         }
@@ -519,6 +536,15 @@ export class Actor {
       .setDepth(this.y - 2)
       .setScale(stepPulse * hk * (1 + 0.12 * (this.crouchLevel / 3)), stepPulse * hk)
       .setAlpha(hk);
+    if (this.softShadow) {
+      // penumbra: elipse larga e suave (textura radial "light" pintada de preto)
+      this.softShadow
+        .setPosition(this.x, this.y - 1)
+        .setDepth(this.y - 3)
+        .setScale(((44 * this.baseScale) / 128) * hk, ((16 * this.baseScale) / 128) * hk)
+        .setAlpha(0.55 * hk)
+        .setVisible(!this.hidden);
+    }
     const top = this.y - 50 * sc - this.z + this.crouchLevel * 2 * sc;
     this.label?.setPosition(this.x, top).setDepth(9050);
     this.emote?.setPosition(this.x, top - (this.label?.visible ? 10 : 0)).setDepth(9051);
@@ -527,6 +553,7 @@ export class Actor {
   destroy() {
     this.sprite.destroy();
     this.shadow.destroy();
+    this.softShadow?.destroy();
     this.label?.destroy();
     this.emote?.destroy();
   }
