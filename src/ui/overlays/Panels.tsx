@@ -1,4 +1,8 @@
-import { store, useStore } from '../../core/store';
+import { useEffect, useRef, useState } from 'react';
+import { store, useStore, isDevSession } from '../../core/store';
+import { bus } from '../../core/bus';
+import { sfx } from '../../audio/audio';
+import Controls from './Controls';
 import { getChapter } from '../../data/chapters';
 import { breakdown, percent, requirements, resetChapterRun } from '../../core/progression';
 import { restartChapter } from '../../game/PhaserGame';
@@ -133,18 +137,95 @@ export default function Panels() {
       </Panel>
     );
   }
-  // pausa
+  return <PauseMenu chapter={u.chapter} close={close} />;
+}
+
+type PauseView = 'main' | 'settings' | 'controls' | 'confirm-title';
+
+/**
+ * Menu de pausa: ESC volta um nível por vez (submenu → pausa → jogo).
+ * A simulação fica parada enquanto ele está aberto (ver GameScreen).
+ */
+function PauseMenu({ chapter, close }: { chapter: number; close: () => void }) {
+  const [view, setView] = useState<PauseView>('main');
+  const list = useRef<HTMLDivElement>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  // ESC em níveis (o menu de Controles trata o próprio ESC antes deste)
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (viewRef.current === 'controls') return; // Controles trata o próprio ESC (captura, aviso de alterações)
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (viewRef.current === 'main') close();
+        else setView('main');
+        return;
+      }
+      // navegação por teclado no menu principal
+      if (viewRef.current === 'main' && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) {
+        const btns = [...(list.current?.querySelectorAll('button') ?? [])] as HTMLButtonElement[];
+        if (!btns.length) return;
+        e.preventDefault();
+        const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+        const n = e.code === 'ArrowDown' ? (i + 1) % btns.length : (i - 1 + btns.length) % btns.length;
+        btns[n].focus();
+        sfx('blip');
+      }
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [close]);
+
+  // foco no primeiro botão ao abrir/voltar (setas + Enter funcionam de cara)
+  useEffect(() => {
+    if (view === 'main') (list.current?.querySelector('button') as HTMLButtonElement | null)?.focus();
+  }, [view]);
+
+  const item = 'w-full rounded-md border-2 border-[#7a5230] bg-[#fbf2da] px-4 py-2.5 text-center text-base font-bold text-[#3a2210] shadow-[0_2px_0_#7a5230] outline-none transition '
+    + 'hover:-translate-y-0.5 hover:border-[#2a1a10] hover:bg-[#fff6dc] focus-visible:border-[#d9a441] focus-visible:ring-2 focus-visible:ring-[#d9a441] active:translate-y-0.5 active:shadow-none';
+  const go = (v: PauseView) => { sfx('select'); setView(v); };
+
+  if (view === 'settings') {
+    return (
+      <Panel title="Configurações" onClose={() => setView('main')}>
+        <SettingsContent />
+        <div className="mt-4 flex justify-end"><button className="btn" onClick={() => go('main')}>← Voltar</button></div>
+      </Panel>
+    );
+  }
+  if (view === 'controls') {
+    return (
+      <Panel title="Controles" wide>
+        <Controls onClose={() => setView('main')} />
+      </Panel>
+    );
+  }
+  if (view === 'confirm-title') {
+    return (
+      <Panel title="Voltar ao menu principal?" onClose={() => setView('main')}>
+        <p className="mb-4 text-sm">O progresso é salvo automaticamente. {isDevSession() ? 'A sessão DEV será encerrada e o save de testes descartado.' : ''}</p>
+        <div className="flex justify-end gap-2">
+          <button className="btn" onClick={() => go('main')}>Cancelar</button>
+          <button className="btn btn-gold" onClick={() => { store.persist(); store.setUi({ panel: null, screen: 'title' }); }}>Menu principal</button>
+        </div>
+      </Panel>
+    );
+  }
   return (
-    <Panel title="Pausa" onClose={close}>
-      <div className="mb-4 flex flex-wrap gap-2">
-        <button className="btn btn-gold" onClick={close}>▶ Continuar</button>
-        <button className="btn" onClick={() => { store.persist(); store.toast('Jogo salvo', '💾'); }}>💾 Salvar</button>
-        <button className="btn" onClick={() => { resetChapterRun(u.chapter); store.setUi({ panel: null }); restartChapter(u.chapter); }}>↺ Reiniciar capítulo</button>
-        <button className="btn" onClick={() => { store.persist(); store.setUi({ panel: null, screen: 'chapters' }); }}>🗺 Capítulos</button>
-        <button className="btn" onClick={() => { store.persist(); store.setUi({ panel: null, screen: 'title' }); }}>⌂ Menu principal</button>
+    <Panel title="Jogo pausado" onClose={close}>
+      <div ref={list} className="mx-auto flex max-w-sm flex-col gap-2.5">
+        <button className={item} onClick={() => { sfx('select'); close(); }}>▶ Continuar</button>
+        <button className={item} onClick={() => { sfx('select'); resetChapterRun(chapter); store.setUi({ panel: null }); restartChapter(chapter); }}>↺ Reiniciar capítulo</button>
+        <button className={item} onClick={() => go('settings')}>⚙ Configurações</button>
+        <button className={item} onClick={() => go('controls')}>⌨ Controles</button>
+        {__ENABLE_DEV_TOOLS__ && isDevSession() && (
+          <button className={item.replace('bg-[#fbf2da]', 'bg-[#f2d98a]')} onClick={() => { sfx('select'); close(); bus.emit('dev-panel', true); }}>🛠 Ferramentas DEV</button>
+        )}
+        <button className={item} onClick={() => go('confirm-title')}>⌂ Menu principal</button>
       </div>
-      <SettingsContent />
-      <p className="mt-3 text-xs opacity-70">O jogo salva automaticamente a cada ação importante.</p>
+      <p className="mt-4 text-center text-xs opacity-70">Esc — voltar ao jogo · ↑ ↓ e Enter para escolher</p>
     </Panel>
   );
 }

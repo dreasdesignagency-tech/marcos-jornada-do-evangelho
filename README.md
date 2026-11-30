@@ -10,14 +10,27 @@ RPG 2D em pixel art (Phaser 3 + TypeScript + React + Vite + Tailwind) pelos 16 c
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # versão de produção em dist/
+npm run dev        # http://localhost:5173 — COM ferramentas DEV
+npm run build:dev  # versão interna de testes em dist/ — COM ferramentas DEV
+npm run build      # versão FINAL em dist/ — SEM ferramentas DEV (é a que se publica)
 ```
 
+### Ferramentas de desenvolvimento (ENABLE_DEV_TOOLS)
+A constante `__ENABLE_DEV_TOOLS__` (definida em `vite.config.ts`) é `true` em `npm run dev` e `npm run build:dev`
+e `false` em `npm run build`. Na versão final o código de `src/dev/` **não entra no pacote** (não é só escondido):
+sem opção "Modo desenvolvedor", sem painel, sem atalhos, sem presets, sem aceleração e sem ativação por URL ou armazenamento local.
+
+- **Novo jogo → Modo desenvolvedor** (desligado por padrão): escolha fase, checkpoint, velocidade inicial e depuração.
+- **Sessão DEV**: save próprio (`marcos-jornada-save-dev-v1`), nunca grava no progresso normal nem no ranking; é descartada ao voltar ao menu principal.
+- **Painel DEV**: pelo menu de pausa ("Ferramentas DEV") ou **Alt+Q**. Atalhos: Alt+N/B próxima/anterior fase · Alt+R reiniciar fase ·
+  Alt+↑/↓ velocidade · Alt+0 velocidade normal · Alt+P pausar · Alt+S avançar um passo · Alt+I informações · F8 rótulo sobre o personagem.
+  (Alt+D e Alt+F foram trocados por Alt+Q e Alt+S: no Windows eles abrem a barra de endereço e o menu do navegador.)
+
 ## Controles
-Toque: joystick e botões na tela (feito para jogar com o telefone deitado).
-Teclado: W A S D / setas: andar · E: interagir · Espaço: avançar diálogo · I: inventário · M: mapa · J: missões · P: pergaminhos/diário · L: missão lendária · R: orar · ESC: pausa.
-No celular: joystick virtual e botões na tela.
+Teclado (padrão — personalizável em **Configurações → Controles** ou **Pausa → Controles**; salvo à parte em `marcos-controles-v1`):
+W A S D / setas: andar · Shift: correr · C: agachar · Espaço: pular · E: interagir · Enter/Espaço: confirmar · I: inventário ·
+M: missões · N: mapa · J: diário · P: pergaminhos · L: missão lendária · F: tela cheia · ESC: pausa (fixa).
+No celular: joystick virtual e botões na tela (feito para jogar com o telefone deitado).
 
 ## Estrutura
 - `src/data/chapters/chXX.ts` — um arquivo de dados por capítulo (mapa, NPCs, falas, missões, desafio, pergaminhos, mensagem final, perguntas).

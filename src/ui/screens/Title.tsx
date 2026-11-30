@@ -29,6 +29,8 @@ export default function Title() {
   const [confirm, setConfirm] = useState(false);
   useEffect(() => {
     music('pastoral');
+    // ao voltar ao menu: encerra a sessão DEV (save de testes descartado, progresso normal de volta)
+    if (__ENABLE_DEV_TOOLS__) store.endDevSession();
   }, []);
   const save = s.save;
   const go = (screen: any) => {

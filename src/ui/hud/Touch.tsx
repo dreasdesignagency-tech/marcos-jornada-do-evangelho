@@ -61,7 +61,6 @@ export default function Touch() {
           </div>
           <div className="flex flex-col gap-2">
             {btn('📜', () => open('scrolls'), 'h-11 w-11')}
-            {btn('🙏', () => bus.emit('pray'), 'h-11 w-11')}
           </div>
           <div className="flex flex-col gap-2">
             {/* correr: segure o botão enquanto usa o joystick */}

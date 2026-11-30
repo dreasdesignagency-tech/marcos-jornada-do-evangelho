@@ -4,6 +4,8 @@ import { setVolumes, sfx, music } from '../../audio/audio';
 import { saveRecord } from '../../core/progression';
 import { AchievementsList } from './Diary';
 import { fmtTime } from '../common';
+import { input, keyName } from '../../core/input';
+import Controls from '../overlays/Controls';
 
 function Frame({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -87,8 +89,11 @@ export function SettingsContent() {
       </label>
       <div className="rounded border border-[#7a5230]/40 bg-[#fbf2da]/50 p-3 text-sm">
         <p className="title mb-1 font-bold">Controles</p>
-        <p>W A S D / setas: andar · E: interagir · Espaço: avançar diálogo · I: inventário · M: mapa · J: missões · R: orar · ESC: pausa</p>
-        <p className="mt-1">No celular: joystick virtual e botões na tela.</p>
+        <p>
+          {(['MOVE_UP', 'RUN', 'CROUCH', 'JUMP', 'INTERACT', 'INVENTORY', 'MISSIONS', 'MAP'] as const)
+            .map((a) => `${input.label(a)}: ${keyName(input.bindings[a][0])}`).join(' · ')} · Pausa: Esc
+        </p>
+        <p className="mt-1">Personalize as teclas em <b>Controles</b>. No celular: joystick virtual e botões na tela.</p>
       </div>
       <button className="btn text-sm" onClick={() => music(null)}>Silenciar trilha agora</button>
     </div>
@@ -97,9 +102,17 @@ export function SettingsContent() {
 const local = { music: 0.6, sfx: 0.8, textSpeed: 1 };
 
 export function Settings() {
+  const [controls, setControls] = useState(false);
   return (
-    <Frame title="Configurações">
-      <SettingsContent />
+    <Frame title={controls ? 'Controles' : 'Configurações'}>
+      {controls ? (
+        <Controls onClose={() => setControls(false)} />
+      ) : (
+        <>
+          <SettingsContent />
+          <button className="btn btn-gold mt-4" onClick={() => { sfx('select'); setControls(true); }}>⌨ Controles</button>
+        </>
+      )}
     </Frame>
   );
 }

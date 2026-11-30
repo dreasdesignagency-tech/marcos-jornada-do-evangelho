@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { store, useStore, type ComicPanel } from '../../core/store';
 import { sfx } from '../../audio/audio';
+import { input } from '../../core/input';
 import { speaker } from '../common';
 
 const PAPER = '#efe0bb';
@@ -110,9 +111,8 @@ export default function Comic() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!store.ui.comic) return;
-      const k = e.key.toLowerCase();
-      if (e.code === 'Space' || k === 'enter' || k === 'e') { e.preventDefault(); e.stopPropagation(); advance(); }
-      else if (k === 'escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      if (input.matches(e, 'CONFIRM') || input.matches(e, 'INTERACT')) { e.preventDefault(); e.stopPropagation(); advance(); }
+      else if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     };
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);

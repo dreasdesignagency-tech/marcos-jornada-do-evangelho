@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+
+// Opção "Modo desenvolvedor": módulo DEV isolado (fora da versão final)
+const DevNewGame = __ENABLE_DEV_TOOLS__ ? lazy(() => import('../../dev/DevNewGame')) : null;
 import type { Look } from '../../data/types';
 import { DEFAULT_LOOK, SKIN, HAIR, TUNIC, MANTLE } from '../../data/looks';
 import { recolor, FW, FH } from '../../game/gfx/recolor';
@@ -68,10 +71,12 @@ export default function Create() {
     setLook({ skin: pick(SKIN), hair: pick(HAIR), tunic: pick(TUNIC), mantle: pick(MANTLE), beard: Math.random() < 0.3 });
     sfx('select');
   };
+  const [devStart, setDevStart] = useState<((name: string, look: Look) => void) | null>(null);
   const start = () => {
     const nm = name.trim().slice(0, 20) || 'Elias';
-    store.startNew(nm, look);
     sfx('quest');
+    if (__ENABLE_DEV_TOOLS__ && devStart) { devStart(nm, look); return; } // sessão DEV: save separado
+    store.startNew(nm, look);
     goChapter(101);
   };
   return (
@@ -104,9 +109,12 @@ export default function Create() {
             <input type="checkbox" checked={!!look.beard} onChange={(e) => set('beard', e.target.checked)} className="h-4 w-4 accent-[#7a5230]" />
             Barba
           </label>
+          {DevNewGame && (
+            <Suspense fallback={null}><DevNewGame onActive={(fn) => setDevStart(() => fn)} /></Suspense>
+          )}
           <div className="mt-2 flex flex-wrap justify-end gap-2">
             <button className="btn" onClick={() => store.setUi({ screen: 'title' })}>Voltar</button>
-            <button className="btn btn-gold" onClick={start}>Começar o prólogo ➜</button>
+            <button className="btn btn-gold" onClick={start}>{devStart ? 'Começar sessão DEV ➜' : 'Começar o prólogo ➜'}</button>
           </div>
         </div>
       </div>

@@ -32,6 +32,14 @@ export const ACHIEVEMENTS: { id: string; title: string; desc: string; icon: stri
   { id: 'side-5', title: 'Mão amiga', desc: 'Conclua 5 missões secundárias.', icon: '🤝' },
   { id: 'items-20', title: 'Bolsa cheia', desc: 'Reúna 20 itens diferentes.', icon: '🎒' },
   { id: 'talk-50', title: 'Bom ouvinte', desc: 'Converse com 50 personagens.', icon: '💬' },
-  { id: 'pray', title: 'Momento de oração', desc: 'Pare para orar durante a jornada (tecla R).', icon: '🙏' },
   { id: 'complete', title: 'Jornada completa', desc: 'Conclua os 16 capítulos.', icon: '👑' },
+];
+
+/**
+ * Conquistas INATIVAS (mecânicas desligadas por enquanto). Ficam guardadas para
+ * uso futuro, fora da lista exibida ao jogador.
+ * - 'pray': a oração como ação do jogador (tecla R) foi removida da gameplay.
+ */
+export const INACTIVE_ACHIEVEMENTS: typeof ACHIEVEMENTS = [
+  { id: 'pray', title: 'Momento de oração', desc: 'Pare para orar durante a jornada.', icon: '🙏' },
 ];

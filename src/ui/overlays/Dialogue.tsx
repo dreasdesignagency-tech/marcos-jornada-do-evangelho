@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { store, useStore } from '../../core/store';
 import { sfx } from '../../audio/audio';
+import { input } from '../../core/input';
 import { Portrait, speaker } from '../common';
 
 export default function Dialogue() {
@@ -53,7 +54,7 @@ export default function Dialogue() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!store.ui.dialog) return;
-      if (e.code === 'Space' || e.key === 'Enter' || e.key.toLowerCase() === 'e') {
+      if (input.matches(e, 'CONFIRM') || input.matches(e, 'INTERACT')) {
         e.preventDefault();
         e.stopPropagation();
         advance();

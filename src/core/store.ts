@@ -104,6 +104,11 @@ export interface ComicPage { panels: ComicPanel[] }
 
 const KEY = 'marcos-jornada-save-v1';
 const REC_KEY = 'marcos-jornada-records-v1';
+/** Save da sessão DEV: separado do progresso normal e apagado ao voltar ao menu. */
+const DEV_KEY = __ENABLE_DEV_TOOLS__ ? 'marcos-jornada-save-dev-v1' : ''; // vazio na versão final
+let devActive = false;
+/** Há uma sessão DEV ativa? (sempre false na versão final) */
+export const isDevSession = () => __ENABLE_DEV_TOOLS__ && devActive;
 
 export function emptyProgress(): ChapterProgress {
   return {
@@ -153,6 +158,7 @@ export function loadRecords(): RecordEntry[] {
   }
 }
 export function pushRecord(r: RecordEntry) {
+  if (isDevSession()) return; // sessões DEV não entram no ranking
   const list = loadRecords().filter((x) => !(x.name === r.name && x.at === r.at));
   // um registro por nome: mantém o melhor
   const same = list.findIndex((x) => x.name === r.name);
@@ -197,8 +203,25 @@ class Store {
   persist() {
     if (!this.save) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(this.save));
+      localStorage.setItem(isDevSession() ? DEV_KEY : KEY, JSON.stringify(this.save));
     } catch { /* ignore */ }
+    this.emit();
+  }
+  /** Começa uma sessão DEV com um save próprio (o progresso normal fica intocado). */
+  beginDevSession(name: string, look: Look) {
+    if (!__ENABLE_DEV_TOOLS__) return;
+    const settings = this.save?.settings;
+    devActive = true;
+    this.save = newSave(name, look);
+    if (settings) this.save.settings = { ...settings };
+    this.persist();
+  }
+  /** Encerra a sessão DEV: apaga o save de testes e volta ao progresso normal. */
+  endDevSession() {
+    if (!__ENABLE_DEV_TOOLS__ || !devActive) return;
+    devActive = false;
+    try { localStorage.removeItem(DEV_KEY); } catch { /* ignore */ }
+    this.save = loadSave();
     this.emit();
   }
   mutate(fn: (s: SaveData) => void) {

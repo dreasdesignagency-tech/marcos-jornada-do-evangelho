@@ -12,6 +12,7 @@ import { goChapter } from '../../ui/screens/Title';
 import { OBJ_GLOW, NEON_COLORS, drawDrone } from '../gfx/procgenReal';
 import { music, sfx, bleat, waterAmbience } from '../../audio/audio';
 import { Actor, type MoveMode } from '../systems/Actor';
+import { input } from '../../core/input';
 import type { Galileia3D } from '../gfx/galileia3d';
 import { spawnAmbient } from '../systems/ambient';
 import { FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
@@ -300,7 +301,6 @@ export class WorldScene extends Phaser.Scene {
 
     this.unsub.push(bus.on('interact', () => this.tryInteract()));
     this.unsub.push(bus.on('message-closed', () => this.afterMessage()));
-    this.unsub.push(bus.on('pray', () => this.pray()));
     const cleanup = () => {
       this.unsub.forEach((u) => u());
       this.unsub = [];
@@ -2179,6 +2179,11 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * INATIVO: a oração como ação do jogador (antes na tecla R) foi removida da
+   * gameplay. O código fica isolado aqui para uso futuro; nada o chama.
+   * (A pose 'pray' continua disponível para cenas roteirizadas.)
+   */
   async pray() {
     if (this.busy || store.blocking) return;
     this.pose('pray');
@@ -2387,23 +2392,15 @@ export class WorldScene extends Phaser.Scene {
 
   // ---------------- ENTRADA ----------------
   setupInput() {
+    // As teclas vêm do sistema central de AÇÕES (src/core/input.ts), personalizável
+    // no menu Controles. Aqui só evitamos que as setas rolem a página.
+    // (A tecla R não tem mais função: a oração foi removida da gameplay.)
     const kb = this.input.keyboard!;
     this.cursors = kb.createCursorKeys();
-    this.keys = kb.addKeys('W,A,S,D,E,R') as any;
-    kb.on('keydown-E', () => this.tryInteract());
-    kb.on('keydown-R', () => this.pray());
-    // Shift: correr · C: agachar · Espaço: pular (sem capturar o Espaço, que também avança diálogos)
-    // Não usar Ctrl: Ctrl+W (correr para cima) fecha a aba do navegador e nenhum site consegue impedir.
-    this.keys.SHIFT = kb.addKey('SHIFT', false);
-    this.keys.C = kb.addKey('C', false);
-    this.keys.SPACE = kb.addKey('SPACE', false);
-    kb.removeCapture('SPACE');
-    // F8: modo de depuração do protagonista (estado, quadro, velocidade, pulo) — desligado por padrão
-    kb.on('keydown-F8', () => { this.player.debug = !this.player.debug; });
-    // ao trocar de janela com uma tecla apertada, solta as teclas
-    const reset = () => kb.resetKeys();
-    window.addEventListener('blur', reset);
-    this.unsub.push(() => window.removeEventListener('blur', reset));
+    if (__ENABLE_DEV_TOOLS__) {
+      // F8 (só versões de desenvolvimento): depuração do protagonista
+      kb.on('keydown-F8', () => { this.player.debug = !this.player.debug; });
+    }
   }
 
   /** Cor média do chão sob os pés (para a poeira ter a cor do solo). */
@@ -2460,11 +2457,10 @@ export class WorldScene extends Phaser.Scene {
 
   /** Corrida, pulo e estamina do jogador. Devolve o modo de movimento (andar/correr/agachado). */
   updateRunJump(dt: number, time: number, block: boolean, moving: boolean): MoveMode {
-    if (block) this.lastBlocked = time;
-    const k = this.keys;
-    const crouch = !block && (k.C.isDown || touchInput.crouch);
+    if (block) { this.lastBlocked = time; input.consume('JUMP'); input.consume('INTERACT'); }
+    const crouch = !block && (input.isDown('CROUCH') || touchInput.crouch);
     this.player.crouching = crouch;
-    const wantRun = !block && !crouch && moving && (k.SHIFT.isDown || touchInput.run);
+    const wantRun = !block && !crouch && moving && (input.isDown('RUN') || touchInput.run);
     if (this.exhausted && this.stamina >= STAMINA_RECOVER) this.exhausted = false;
     const running = wantRun && !this.exhausted && this.stamina > 0;
     if (running) {
@@ -2478,7 +2474,7 @@ export class WorldScene extends Phaser.Scene {
     this.player.running = running;
 
     // pulo: ignora o Espaço que acabou de fechar um diálogo
-    const jumpPressed = Phaser.Input.Keyboard.JustDown(k.SPACE) || touchInput.jump;
+    const jumpPressed = input.consume('JUMP') || touchInput.jump;
     touchInput.jump = false;
     if (jumpPressed && !block && time - this.lastBlocked > 300 && !this.player.target && this.stamina >= JUMP_COST) {
       if (this.player.jump()) {
@@ -2531,11 +2527,11 @@ export class WorldScene extends Phaser.Scene {
     const block = this.busy || store.blocking;
     let vx = 0, vy = 0;
     if (!block) {
-      const k = this.keys, c = this.cursors;
-      if (k.A.isDown || c.left.isDown) vx -= 1;
-      if (k.D.isDown || c.right.isDown) vx += 1;
-      if (k.W.isDown || c.up.isDown) vy -= 1;
-      if (k.S.isDown || c.down.isDown) vy += 1;
+      if (input.isDown('MOVE_LEFT')) vx -= 1;
+      if (input.isDown('MOVE_RIGHT')) vx += 1;
+      if (input.isDown('MOVE_UP')) vy -= 1;
+      if (input.isDown('MOVE_DOWN')) vy += 1;
+      if (input.consume('INTERACT')) this.tryInteract();
       const t = store.ui.touch;
       if (Math.abs(t.x) > 0.15 || Math.abs(t.y) > 0.15) { vx = t.x; vy = t.y; }
       const len = Math.hypot(vx, vy);

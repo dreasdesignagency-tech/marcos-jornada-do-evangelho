@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import Stamina from './hud/Stamina';
 import { enterLandscapeFullscreen, isTouchDevice, toggleFullscreen } from './fullscreen';
-import { store, useStore } from '../core/store';
+import { store, useStore, isDevSession } from '../core/store';
 import { bus } from '../core/bus';
+import { input } from '../core/input';
+import { lazy, Suspense } from 'react';
+import type Phaser from 'phaser';
+
+// Ferramentas DEV: módulo isolado; na versão final (__ENABLE_DEV_TOOLS__ = false)
+// este import nem entra no pacote.
+const DevLayer = __ENABLE_DEV_TOOLS__ ? lazy(() => import('../dev/DevLayer')) : null;
 import { startGame, stopGame } from '../game/PhaserGame';
 import { sfx } from '../audio/audio';
 import Hud from './hud/Hud';
@@ -36,20 +43,23 @@ export default function GameScreen() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const u = store.ui;
-      if (u.dialog || u.message || u.minigame || u.cinematic || u.neural || u.letter || u.alert) return;
-      const k = e.key.toLowerCase();
+      if (u.dialog || u.message || u.minigame || u.cinematic || u.neural || u.letter || u.alert || u.comic) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return; // combinações são dos atalhos DEV / navegador
       const toggle = (p: NonNullable<typeof u.panel>) => {
         sfx('open');
         store.setUi({ panel: u.panel === p ? null : p });
       };
-      if (k === 'i') toggle('inventory');
-      else if (k === 'm') bus.emit('toggle-quest'); // M: mostra/esconde as missões
-      else if (k === 'n') toggle('map'); // N: mapa grande
-      else if (k === 'j') toggle('journal');
-      else if (k === 'p') toggle('scrolls');
-      else if (k === 'l') toggle('legend');
-      else if (k === 'escape') toggle(u.panel ? (u.panel as any) : 'pause');
-      else if (k === 'f') toggleFullscreen();
+      if (u.panel === 'pause') return; // na pausa, só o menu responde (inclusive ao ESC, em níveis)
+      // ESC é fixo: abre a pausa ou fecha o painel aberto
+      if (e.code === 'Escape') return toggle(u.panel ? (u.panel as any) : 'pause');
+      // demais teclas: ações configuráveis (menu Controles)
+      if (input.matches(e, 'INVENTORY')) toggle('inventory');
+      else if (input.matches(e, 'MISSIONS')) bus.emit('toggle-quest');
+      else if (input.matches(e, 'MAP')) toggle('map');
+      else if (input.matches(e, 'JOURNAL')) toggle('journal');
+      else if (input.matches(e, 'SCROLLS')) toggle('scrolls');
+      else if (input.matches(e, 'LEGEND')) toggle('legend');
+      else if (input.matches(e, 'FULLSCREEN')) toggleFullscreen();
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -61,6 +71,16 @@ export default function GameScreen() {
     window.addEventListener('pointerdown', once);
     return () => window.removeEventListener('pointerdown', once);
   }, []);
+  // pausa de verdade: com o menu de pausa aberto a simulação para (física, timers,
+  // animações, NPCs); ao voltar, as teclas são soltas para não andar sozinho
+  const paused = s.ui.panel === 'pause';
+  useEffect(() => {
+    const sc = (window as any).__game?.scene?.getScene('world') as Phaser.Scene | undefined;
+    if (!sc?.sys?.settings) return;
+    if (paused) { if (sc.sys.isActive()) sc.scene.pause(); }
+    else if (sc.sys.isPaused()) sc.scene.resume();
+    input.reset();
+  }, [paused]);
   // salva ao fechar/recarregar a página
   useEffect(() => {
     const h = () => store.persist();
@@ -102,6 +122,7 @@ export default function GameScreen() {
       <Letter />
       <Comic />
       <NeuralLink />
+      {DevLayer && isDevSession() && <Suspense fallback={null}><DevLayer /></Suspense>}
       <div className="pointer-events-none absolute left-1/2 top-24 z-50 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:top-20">
         {u.toast.map((t) => (
           <div key={t.id} className="wood fade-in flex items-center gap-2 px-3 py-1.5 text-sm">
