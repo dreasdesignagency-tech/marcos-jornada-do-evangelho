@@ -12,7 +12,8 @@ import { goChapter } from '../../ui/screens/Title';
 import { OBJ_GLOW, NEON_COLORS, drawDrone } from '../gfx/procgenReal';
 import { music, sfx, bleat, waterAmbience } from '../../audio/audio';
 import { Actor, WALK_SPEED, RUN_SPEED, CROUCH_SPEED } from '../systems/Actor';
-import { GALILEIA_MASK, GALILEIA_MASK_CELL } from '../maps/galileiaMask';
+import type { Galileia3D } from '../gfx/galileia3d';
+import { FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
 
 // Estamina: ~15 s de corrida com a barra cheia
 const STAMINA_DRAIN = 1 / 15; // por segundo correndo
@@ -20,9 +21,11 @@ const STAMINA_REGEN = 1 / 6; // por segundo descansando (cheia em ~6 s)
 const STAMINA_DELAY = 0.7; // s sem correr antes de começar a recarregar
 const STAMINA_RECOVER = 0.3; // ao esgotar, só volta a correr com 30%
 const JUMP_COST = 0.06;
-import { GalileiaAnim, FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
 
-let galAnim: GalileiaAnim | null = null;
+// Galileia em 3D: montada uma vez (Three.js) e reaproveitada nos capítulos 1 a 5.
+let gal3d: Galileia3D | null = null;
+let gal3dP: Promise<Galileia3D> | null = null;
+const G3_RS = 1.5, G3_W = 1536, G3_H = 1024;
 const TOUCH = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 import { buildMap, clearAround, type BuiltMap } from '../maps/builder';
 import { buildMapBorder, pickBorderTheme, type BorderInfo } from '../maps/border';
@@ -75,7 +78,9 @@ export class WorldScene extends Phaser.Scene {
   lightAlpha = 0;
   lightColor = 0x0a1030;
   glows: { x: number; y: number; r: number; on?: () => boolean }[] = [];
-  anim?: GalileiaAnim;
+  anim?: { step(dt: number): void; render(): void };
+  loading3d = false;
+  fall?: Phaser.GameObjects.TileSprite;
   placed: { cx: number; cy: number; o: string; img: Phaser.GameObjects.GameObject }[] = [];
   animTex?: Phaser.Textures.CanvasTexture;
   animAcc = 0;
@@ -121,6 +126,8 @@ export class WorldScene extends Phaser.Scene {
     this.busy = false;
     this.glows = [];
     this.anim = undefined;
+    this.fall = undefined;
+    this.loading3d = false;
     this.animTex = undefined;
     this.placed = [];
     this.cavePortal = undefined;
@@ -198,13 +205,27 @@ export class WorldScene extends Phaser.Scene {
     return { x: (p[0] + 0.5) * this.cellW, y: (p[1] + 0.5) * this.cellW };
   }
 
-  preload() {
-    if (this.def.map.kind === 'ref' && !this.textures.exists('galileia')) {
-      this.load.image('galileia', 'assets/maps/galileia.webp');
-    }
-  }
+  preload() {}
 
   create() {
+    if (this.def.map.kind === 'ref' && !gal3d) {
+      // primeira vez: monta a Galileia em 3D e recomeça a cena quando estiver pronta
+      this.loading3d = true;
+      const n = this.def.n;
+      const t = this.add.text(this.scale.width / 2, this.scale.height / 2, 'Montando a Galileia em 3D…', { fontFamily: '"Press Start 2P", monospace', fontSize: '12px', color: '#f2e4c0' }).setOrigin(0.5).setScrollFactor(0);
+      this.tweens.add({ targets: t, alpha: 0.4, yoyo: true, repeat: -1, duration: 600 });
+      gal3dP ??= import('../gfx/galileia3d').then((m) => m.buildGalileia3D());
+      gal3dP.then((g) => {
+        gal3d = g;
+        if (this.sys.isActive() && this.def.n === n) this.scene.restart({ chapter: n });
+      }).catch((e) => {
+        console.error(e);
+        gal3dP = null;
+        t.setText('Não deu para montar o mapa 3D. Recarregue a página.');
+      });
+      return;
+    }
+    this.loading3d = false;
     this.makeTextures();
     this.walls = this.physics.add.staticGroup();
     if (this.def.map.kind === 'ref') this.buildRef();
@@ -468,9 +489,11 @@ export class WorldScene extends Phaser.Scene {
   blockedAt(x: number, y: number) {
     if (x < 8 || y < 8 || x > this.worldW - 8 || y > this.worldH - 8) return true;
     if (this.layer) return !!this.layer.getTileAtWorldXY(x, y)?.collides;
-    const mc = GALILEIA_MASK_CELL * MS;
-    const ch = GALILEIA_MASK[Math.floor(y / mc)]?.[Math.floor(x / mc)];
-    return ch === '#' || ch === '~';
+    // Galileia 3D: grade de colisão de 8 px do mapa (12 px no mundo)
+    const g = gal3d;
+    if (!g) return false;
+    const cx = Math.floor(x / (8 * MS)), cy = Math.floor(y / (8 * MS));
+    return !!g.blocked[cy * g.cols + cx];
   }
 
   /** Ovelha: pasta (abaixa a cabeça), anda devagar perto de casa e bale quando você está perto. */
@@ -618,33 +641,83 @@ export class WorldScene extends Phaser.Scene {
 
   // ---------------- MAPAS ----------------
   buildRef() {
+    const g = gal3d!;
     this.cellW = 32 * MS;
-    // fundo animado (água, cachoeira, fogueira, toldos, barcos, árvores, pássaros)
-    if (!galAnim) galAnim = new GalileiaAnim(this.textures.get('galileia').getSourceImage() as HTMLImageElement);
-    this.anim = galAnim;
-    const akey = 'galileia_anim';
-    this.animTex = (this.textures.exists(akey) ? this.textures.get(akey) : this.textures.addCanvas(akey, galAnim.canvas)) as Phaser.Textures.CanvasTexture;
-    galAnim.render();
-    this.animTex.refresh();
-    const bg = this.add.image(0, 0, akey).setOrigin(0).setScale(MS).setDepth(-10000);
-    this.worldW = bg.width * MS;
-    this.worldH = bg.height * MS;
-    // colisões finas (16 px): une sequências horizontais de células bloqueadas
-    const mc = GALILEIA_MASK_CELL * MS;
-    GALILEIA_MASK.forEach((row, y) => {
-      let x = 0;
-      while (x < row.length) {
-        if (row[x] === '~') this.waterCells.add(`${x},${y}`); // mesma grade de 24 px
-        if (row[x] === '#' || row[x] === '~') {
-          let e = x;
-          while (e < row.length && (row[e] === '#' || row[e] === '~')) e++;
-          const z = this.add.zone((x + (e - x) / 2) * mc, (y + 0.5) * mc, (e - x) * mc, mc);
-          this.walls.add(z);
-          x = e;
-        } else x++;
+    const sc = MS / G3_RS;
+    const LIN = Phaser.Textures.FilterMode.LINEAR;
+    if (!this.textures.exists('g3_bg')) {
+      this.textures.addCanvas('g3_bg', g.bg)!.setFilter(LIN);
+      g.sprites.forEach((sp, i) => this.textures.addCanvas('g3_s' + i, sp.canvas)!.setFilter(LIN));
+    }
+    this.add.image(0, 0, 'g3_bg').setOrigin(0).setScale(sc).setDepth(-10000);
+    this.worldW = G3_W * MS;
+    this.worldH = G3_H * MS;
+    // modelos 3D: cada um com a sua profundidade (o jogador passa na frente ou atrás de verdade)
+    g.sprites.forEach((sp, i) => {
+      const img = this.add.image((sp.x + sp.w / 2) * MS, (sp.y + sp.h) * MS, 'g3_s' + i).setOrigin(0.5, 1).setScale(sc).setDepth(sp.depth * MS);
+      if (sp.kind === 'tree' || sp.kind === 'palm')
+        this.tweens.add({ targets: img, angle: { from: -0.5, to: 0.5 }, yoyo: true, repeat: -1, duration: 1800 + Math.random() * 1400, ease: 'Sine.inOut', delay: Math.random() * 1000 });
+      if (sp.kind === 'boat') {
+        this.tweens.add({ targets: img, y: img.y + 3, yoyo: true, repeat: -1, duration: 1500 + Math.random() * 600, ease: 'Sine.inOut' });
+        this.tweens.add({ targets: img, angle: { from: -1.2, to: 1.2 }, yoyo: true, repeat: -1, duration: 2300 + Math.random() * 600, ease: 'Sine.inOut' });
       }
     });
-    this.glows.push({ x: ANIM_FIRE.x * MS, y: (ANIM_FIRE.y - 10) * MS, r: 150 });
+    // som de água: células de 24 px (cada célula de 8 px do mapa vale 12 px no mundo)
+    for (let i = 0; i < g.water.length; i++) if (g.water[i]) this.waterCells.add(`${(i % g.cols) >> 1},${Math.floor(i / g.cols) >> 1}`);
+    // colisão: silhueta dos modelos + rochedos + água, unida em retângulos
+    const cw = 8 * MS, { cols, rows, blocked } = g;
+    const used = new Uint8Array(cols * rows);
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++) {
+        if (!blocked[y * cols + x] || used[y * cols + x]) continue;
+        let w = 1;
+        while (x + w < cols && blocked[y * cols + x + w] && !used[y * cols + x + w]) w++;
+        let h = 1;
+        grow: while (y + h < rows) {
+          for (let i = 0; i < w; i++) if (!blocked[(y + h) * cols + x + i] || used[(y + h) * cols + x + i]) break grow;
+          h++;
+        }
+        for (let yy = y; yy < y + h; yy++) for (let i = 0; i < w; i++) used[yy * cols + x + i] = 1;
+        this.walls.add(this.add.zone((x + w / 2) * cw, (y + h / 2) * cw, w * cw, h * cw));
+      }
+    // água viva: brilhos e ondinhas
+    if (!this.textures.exists('g3_glint')) {
+      const c = this.textures.createCanvas('g3_glint', 10, 2)!;
+      const x = c.getContext();
+      x.fillStyle = 'rgba(220,250,255,0.55)';
+      x.fillRect(0, 0, 10, 2);
+      x.fillStyle = '#ffffff';
+      x.fillRect(3, 0, 4, 1);
+      c.refresh();
+      const f = this.textures.createCanvas('g3_fall', 32, 64)!;
+      const fx = f.getContext();
+      for (let i = 0; i < 32; i++) {
+        fx.fillStyle = ['#8fe0f0', '#c8f4fa', '#ffffff', '#5cc0dc'][i % 4];
+        const len = 10 + Math.random() * 40, y0 = Math.random() * 64;
+        fx.fillRect(i, y0, 1, len);
+        fx.fillRect(i, y0 - 64, 1, len);
+      }
+      f.refresh();
+    }
+    const wc: number[] = [];
+    for (let i = 0; i < g.water.length; i++) if (g.water[i]) wc.push(i);
+    const place = (o: Phaser.GameObjects.Image) => {
+      const i = wc[Math.floor(Math.random() * wc.length)];
+      o.setPosition(((i % cols) * 8 + Math.random() * 8) * MS, (Math.floor(i / cols) * 8 + Math.random() * 8) * MS);
+    };
+    for (let k = 0; k < (TOUCH ? 40 : 70); k++) {
+      const o = this.add.image(0, 0, 'g3_glint').setDepth(-9500).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setScale(MS * (0.6 + Math.random() * 0.8), MS);
+      place(o);
+      this.tweens.add({ targets: o, alpha: { from: 0, to: 0.85 }, x: '+=' + 6 * MS, yoyo: true, repeat: -1, duration: 700 + Math.random() * 900, delay: Math.random() * 2500, onRepeat: () => place(o) });
+    }
+    const fl = g.fall;
+    this.fall = this.add.tileSprite(fl.x0 * MS, fl.y0 * MS, (fl.x1 - fl.x0) * MS, (fl.y1 - fl.y0) * MS, 'g3_fall').setOrigin(0).setDepth(-9800).setAlpha(0.92);
+    for (let k = 0; k < 10; k++) {
+      const o = this.add.image((fl.x0 + Math.random() * (fl.x1 - fl.x0)) * MS, (fl.y1 + Math.random() * 10) * MS, 'g3_glint').setDepth(-9500).setScale(MS).setAlpha(0);
+      this.tweens.add({ targets: o, alpha: { from: 0.9, to: 0 }, y: '-=' + 10 * MS, repeat: -1, duration: 600 + Math.random() * 500, delay: Math.random() * 800 });
+    }
+    // fogueira do acampamento
+    this.placeObj('fire', ANIM_FIRE.x * MS, (ANIM_FIRE.y + 10) * MS);
   }
 
   buildProc() {
@@ -730,8 +803,7 @@ export class WorldScene extends Phaser.Scene {
     c.height = H;
     const g = c.getContext('2d')!;
     if (this.def.map.kind === 'ref') {
-      const src = this.textures.get('galileia').getSourceImage() as HTMLImageElement;
-      g.drawImage(src, 0, 0, W, H);
+      g.drawImage(gal3d!.bg, 0, 0, W, H);
     } else if (this.built) {
       const col: Record<string, string> = {
         grass: PAL.grass[1], grass2: PAL.grass[2], dgrass: PAL.dgrass[1], darkgrass: PAL.darkgrass[1], sand: PAL.sand[0], dirt: PAL.dirt[0],
@@ -2311,10 +2383,11 @@ export class WorldScene extends Phaser.Scene {
         const fy = Phaser.Math.Clamp(Math.floor((y / MS) % T), 2, T - 3);
         px = (tile.index % cols) * T + fx;
         py = Math.floor(tile.index / cols) * T + fy;
-      } else if (this.anim) {
-        canvas = this.anim.canvas as HTMLCanvasElement;
-        px = Math.floor(x / MS);
-        py = Math.floor(y / MS) + 1;
+      } else if (gal3d && this.def.map.kind === 'ref') {
+        // Galileia 3D: o fundo foi renderizado na mesma escala do mundo
+        canvas = gal3d.bg;
+        px = Math.floor((x / MS) * G3_RS);
+        py = Math.floor((y / MS) * G3_RS) + 1;
       }
       if (!canvas) return fallback;
       if (!this.groundCtx || this.groundCtx.canvas !== canvas) {
@@ -2389,7 +2462,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
+    if (this.loading3d) return;
     const dt = delta / 1000;
+    if (this.fall) this.fall.tilePositionY -= dt * 70;
     if (this.anim && this.animTex) {
       this.animAcc += dt;
       const afps = TOUCH ? 8 : 12;

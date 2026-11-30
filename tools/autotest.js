@@ -178,3 +178,40 @@ window.__checkReach = function () {
   }
   return { ch: def.n, pontos: pts.length, problemas: bad };
 };
+
+// Grade de alcance (4 px) a partir do início do capítulo atual.
+window.__reachGrid = function () {
+  const sc = window.__game.scene.getScene('world'); const def = sc.def;
+  const G = 4, PW = 14, PH = 8; const W = Math.ceil(sc.worldW / G), H = Math.ceil(sc.worldH / G);
+  const blk = new Uint8Array(W * H);
+  for (const z of sc.walls.getChildren()) { const x0 = Math.floor((z.x - z.width / 2) / G), x1 = Math.ceil((z.x + z.width / 2) / G), y0 = Math.floor((z.y - z.height / 2) / G), y1 = Math.ceil((z.y + z.height / 2) / G); for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) blk[y * W + x] = 1; }
+  const bw = Math.ceil(PW / G / 2), bh = Math.ceil(PH / G); const ok = new Uint8Array(W * H);
+  for (let y = bh; y < H; y++) for (let x = bw; x < W - bw; x++) { let f = 1; for (let yy = y - bh + 1; yy <= y && f; yy++) for (let xx = x - bw; xx < x + bw; xx++) if (blk[yy * W + xx]) { f = 0; break; } ok[y * W + x] = f; }
+  const sp = sc.w(def.spawn); const seen = new Uint8Array(W * H); const q = [[Math.floor(sp.x / G), Math.floor(sp.y / G)]];
+  while (q.length) { const [x, y] = q.pop(); if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; if (seen[i] || !ok[i]) continue; seen[i] = 1; q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]); }
+  return { W, H, G, seen, ok, sp };
+};
+
+// Galileia 3D: para cada ponto inalcançável, diz qual objeto/rocha fecha o caminho mais barato.
+window.__gates = async function (chs = [1, 2, 3, 4, 5]) {
+  const m = await import('/src/ui/screens/Title.tsx'); const { GAL_ROCK } = await import('/src/game/maps/galileia3dData.ts');
+  const all = {};
+  for (const n of chs) {
+    m.goChapter(n); let sc;
+    for (let i = 0; i < 80; i++) { await new Promise((r) => setTimeout(r, 250)); sc = window.__game?.scene.getScene('world'); if (sc?.sys.isActive() && sc.def.n === n && !sc.loading3d && sc.walls && sc.player) break; }
+    await new Promise((r) => setTimeout(r, 300));
+    const { W, H, G, ok } = window.__reachGrid(); const d = sc.def;
+    const sprites = sc.children.list.filter((o) => o.texture && /^g3_s/.test(o.texture.key));
+    const who = (i) => { const px = (i % W) * G + 2, py = Math.floor(i / W) * G + 2; const ix = px / 1.5, iy = py / 1.5; if (GAL_ROCK[Math.floor(iy / 16)]?.[Math.floor(ix / 16)] === '#') return 'rocha@' + Math.floor(ix / 16) * 16 + ',' + Math.floor(iy / 16) * 16; const s = sprites.filter((o) => Math.abs(o.x - px) < o.displayWidth / 2 && py < o.y && py > o.y - o.displayHeight).sort((a, b) => b.depth - a.depth)[0]; return s ? 'obj@' + Math.round(s.x / 1.5) + ',' + Math.round(s.y / 1.5) : 'agua/borda@' + Math.round(ix) + ',' + Math.round(iy); };
+    const sp = sc.w(d.spawn); const s0 = Math.floor(sp.y / G) * W + Math.floor(sp.x / G);
+    const dist = new Float64Array(W * H).fill(1e18), prev = new Int32Array(W * H).fill(-1);
+    const B = []; const push = (c, i) => { (B[c] ??= []).push(i); }; dist[s0] = 0; push(0, s0);
+    for (let c = 0; c < B.length; c++) { const L = B[c]; if (!L) continue; for (let k = 0; k < L.length; k++) { const i = L[k]; if (dist[i] !== c) continue; const x = i % W, y = (i - x) / W; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) { if (j < 0) continue; const nd = c + (ok[j] ? 1 : 25); if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push(nd, j); } } } B[c] = null; }
+    const pts = []; const add = (nm, p) => p && pts.push([nm, p]);
+    d.npcs.forEach((x) => add('npc ' + x.id, x.at)); d.scrolls.forEach((x) => add('perg ' + x.id, x.at)); d.side.forEach((x) => add('achado ' + x.id, x.findAt));
+    d.steps.forEach((s) => { if (s.at) add('passo ' + s.id, s.at); const c = s.challenge; if (c) { for (const k of ['at', 'targets', 'path']) (c[k] ?? []).forEach((p, i) => Array.isArray(p) && typeof p[0] === 'number' && add(s.id + ' ' + k + i, p)); if (c.plots) c.plots.forEach((p, i) => add(s.id + ' plot' + i, p.at)); for (const k of ['source', 'target', 'start']) if (c[k]) add(s.id + ' ' + k, c[k]); } });
+    if (d.messageAt) add('msg', d.messageAt);
+    for (const [nm, p] of pts) { const q = sc.w(p); const tx = Math.floor(q.x / G), ty = Math.floor(q.y / G); let best = -1, bd = 1e18; for (let dy = -10; dy <= 10; dy++) for (let dx = -10; dx <= 10; dx++) { const j = (ty + dy) * W + tx + dx; if (j >= 0 && j < W * H && ok[j] && dist[j] < bd) { bd = dist[j]; best = j; } } if (best < 0) { (all['SEM LUGAR LIVRE PERTO'] ??= new Set()).add(n + ':' + nm); continue; } let i = best; while (i >= 0) { if (!ok[i]) (all[who(i)] ??= new Set()).add(n + ':' + nm); i = prev[i]; } }
+  }
+  return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [...v].slice(0, 4).join(', ') + (v.size > 4 ? ' (+' + (v.size - 4) + ')' : '')]));
+};
