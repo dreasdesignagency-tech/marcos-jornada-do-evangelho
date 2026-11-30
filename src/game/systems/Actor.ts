@@ -1,26 +1,65 @@
 // Personagem animado (jogador ou NPC) com sombra, rótulo e movimentação.
-// Movimentos inspirados na animação de referência do João Marcos:
-// caminhada com balanço em 8 direções, corrida inclinada com poeira e
-// deslocamento de ar, agachar suave e pulo com antecipação e aterrissagem.
+//
+// Organização:
+//  - MOTION: todos os parâmetros ajustáveis (velocidades, aceleração, pulo, FPS…)
+//  - Física: `drive()` (jogador) acelera/desacelera de forma independente do FPS;
+//    `walk()` (NPCs, cutscenes) aplica a velocidade direto, como antes.
+//  - Física vertical (pulo): z = altura do desenho; o corpo físico fica no chão,
+//    então as colisões e hitboxes existentes não mudam.
+//  - Estados visuais: IDLE, IDLE_VARIATION, WALK, RUN_START, RUN, RUN_STOP,
+//    CROUCH_ENTER, CROUCH_IDLE, CROUCH_WALK, CROUCH_EXIT, JUMP_PREPARE,
+//    JUMP_ASCEND, JUMP_APEX, JUMP_FALL, LAND.
+//  - Quadros: só POSES da folha gerada (charFrames). Nada de scale/achatamento.
 import Phaser from 'phaser';
 import type { Dir, Look } from '../../data/types';
 import { recolor } from '../gfx/recolor';
-import { buildCharSheet, frameIndex, V_CROUCH, V_LIFT, V_NORMAL, VARIANTS, type Dir8 } from '../gfx/charFrames';
+import {
+  buildCharSheet, frameIndex, V_BLINK, V_CROUCH, V_INHALE, V_LIFT, V_NORMAL, VARIANTS, type Dir8,
+} from '../gfx/charFrames';
 
-export const RUN_SPEED = 150; // px/s
-export const WALK_SPEED = Math.round(RUN_SPEED * 0.45); // 45% da corrida (~68 px/s)
-export const CROUCH_SPEED = 40; // andando agachado
+/** Parâmetros ajustáveis do movimento (px de mundo, segundos). */
+export const MOTION = {
+  walkSpeed: 68, // 100% (referência)
+  runSpeed: 150, // corrida (aprovada pelo time; ~220% da caminhada)
+  crouchSpeed: 32, // ~47% da caminhada
+  airControl: 0.9, // velocidade máxima no ar (90%)
+  accelWalk: 0.08, // s até a velocidade de caminhada
+  accelRun: 0.11, // s até a velocidade de corrida
+  decelWalk: 0.07, // s para parar andando
+  decelRun: 0.11, // s para parar correndo
+  // pulo: força e gravidade CALCULADAS a partir da altura e da duração
+  jumpHeightFrac: 0.38, // altura máxima = 38% da altura do personagem
+  jumpDuration: 0.55, // s no ar
+  jumpPrepare: 0.055, // s de antecipação (joelhos dobram)
+  landRecover: 0.09, // s de aterrissagem
+  jumpBuffer: 0.1, // s: apertar pular um pouco antes de tocar o chão ainda vale
+  // animação
+  walkStride: 7.5, // px por quadro de caminhada (≈9 fps na velocidade normal)
+  runStride: 10.5, // px por quadro de corrida (≈14 fps)
+  crouchFps: 7,
+  crouchRate: 18, // níveis/s ao agachar (3 níveis ≈ 0,17 s)
+  runStart: 0.12, // s de arrancada
+  runStop: 0.12, // s de freada (cancelável)
+  runLeanDeg: 4, // inclinação discreta de lado (provisória, ver LIMITAÇÕES)
+  runBobPx: 1.5, // corpo sobe na suspensão da corrida (desloca, não deforma)
+  breathCycle: 2.6, // s
+  blinkMin: 3, blinkMax: 7, blinkTime: 0.12, // s
+  idleVariationAfter: [7, 11] as [number, number], // s parado até olhar para o lado
+  idleVariationTime: 1.4,
+};
 
-const WALK_FPS = 9; // quadros/s na velocidade de caminhada
-const SEQ_COLS = [1, 2, 3, 0]; // passo A, passagem, passo B, passagem
-const BREATH_MS = 1900;
-const CROUCH_RATE = 22; // níveis/s ao agachar/levantar (3 níveis ≈ 0,14 s)
+export const RUN_SPEED = MOTION.runSpeed;
+export const WALK_SPEED = MOTION.walkSpeed;
+export const CROUCH_SPEED = MOTION.crouchSpeed;
 
-// pulo
-const JUMP_V = 215; // velocidade inicial para cima (px/s)
-const GRAVITY = 920; // px/s²
-const ANTICIPATION = 0.08; // s agachando antes de sair do chão
-const LAND_TIME = 0.16; // s se recuperando ao tocar o chão
+const WALK_COLS = [1, 2, 3, 0]; // contato A, passagem, contato B, passagem
+
+export type ActorState =
+  | 'IDLE' | 'IDLE_VARIATION' | 'WALK' | 'RUN_START' | 'RUN' | 'RUN_STOP'
+  | 'CROUCH_ENTER' | 'CROUCH_IDLE' | 'CROUCH_WALK' | 'CROUCH_EXIT'
+  | 'JUMP_PREPARE' | 'JUMP_ASCEND' | 'JUMP_APEX' | 'JUMP_FALL' | 'LAND';
+
+export type MoveMode = 'walk' | 'run' | 'crouch';
 
 export function lookKey(look: Look) {
   const s = JSON.stringify(look);
@@ -51,7 +90,6 @@ function ensurePuffTexture(scene: Phaser.Scene) {
       const dx = x + 0.5 - S / 2, dy = y + 0.5 - S / 2;
       const d = Math.hypot(dx, dy * 1.08);
       if (d > S / 2 - 0.3) continue;
-      // iluminação vinda de cima/esquerda
       const lit = -(dx * 0.55 + dy * 0.85) / (S / 2);
       let v = 222;
       if (lit > 0.35) v = 255;
@@ -65,7 +103,6 @@ function ensurePuffTexture(scene: Phaser.Scene) {
   scene.textures.addCanvas('dust_puff', c);
 }
 
-/** Mistura uma cor com branco (0..1). */
 function lighten(c: number, k: number) {
   const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
   const m = (v: number) => Math.round(v + (255 - v) * k);
@@ -96,29 +133,48 @@ export class Actor {
   baseScale: number;
   hidden = false;
   isPlayer: boolean;
-  breathPhase = Math.random() * Math.PI * 2;
   /** correndo / agachado (definidos pela cena) */
   running = false;
   crouching = false;
   /** cor do chão em (x, y) — a cena fornece; usada na poeira */
   groundColorAt?: (x: number, y: number) => number;
+  /** modo de depuração (F8): mostra estado, velocidade, pulo… */
+  debug = false;
 
-  // animação própria (permite trocar direção/postura sem perder o ritmo)
-  private phase = 0; // posição contínua na sequência de passos
-  private speedNow = 0;
+  // ---- estado visual ----
+  state: ActorState = 'IDLE';
+  prevState: ActorState = 'IDLE';
+  stateT = 0;
+  private phase = 0; // posição contínua no ciclo de passos (preservada ao virar)
   private crouchLevel = 0; // 0 em pé … 3 agachado
   private lastStep = -1;
   private trailT = 0;
   private windT = 0;
   private wasRunning = false;
-
-  // pulo
-  jumpPhase: JumpPhase = 'ground';
-  z = 0; // altura acima do chão (px de mundo)
-  private vz = 0;
-  private phaseT = 0;
   private lean = 0;
   private lastTime = 0;
+  private breathT = Math.random() * MOTION.breathCycle;
+  private blinkAt = 0;
+  private blinkUntil = 0;
+  private idleT = 0;
+  private idleVarAt = 0;
+  private idleVarDir: Dir8 | null = null;
+  // ---- física ----
+  vel = new Phaser.Math.Vector2();
+  private decelFrom = 0;
+  /** velocidade real (px/s), medida pelo deslocamento — respeita colisões */
+  realSpeed = 0;
+  private instSpeed = 0;
+  private lastPos = { x: 0, y: 0 };
+  private debugText?: Phaser.GameObjects.Text;
+
+  // ---- pulo ----
+  jumpPhase: JumpPhase = 'ground';
+  z = 0; // altura do desenho acima do chão (px de mundo)
+  vz = 0;
+  private phaseT = 0;
+  private jumpBufferUntil = 0;
+  private kneelUntil = 0;
 
   constructor(scene: Phaser.Scene, id: string, name: string, look: Look, x: number, y: number, isPlayer = false) {
     this.scene = scene;
@@ -132,7 +188,7 @@ export class Actor {
     this.home = { x, y };
     this.shadow = scene.add.ellipse(x, y, 20 * this.baseScale, 7 * this.baseScale, 0x1e140a, 0.3);
     this.sprite = scene.physics.add.sprite(x, y, this.key, 0);
-    this.sprite.setOrigin(0.5, 1);
+    this.sprite.setOrigin(0.5, 1); // âncora fixa no centro dos pés (nunca recentraliza por conteúdo)
     this.sprite.setScale(this.baseScale);
     const body = this.sprite.body as Phaser.Physics.Arcade.Body;
     body.setSize(14, 8);
@@ -142,6 +198,8 @@ export class Actor {
       body.pushable = false;
     }
     this.sprite.setData('actor', this);
+    this.lastPos = { x, y };
+    this.scheduleBlink(0);
   }
 
   /** sombra suave extra (fases escuras, como a cidade com chuva) */
@@ -165,29 +223,26 @@ export class Actor {
   get y() { return this.sprite.y; }
   get airborne() { return this.jumpPhase !== 'ground'; }
   get crouched() { return this.crouchLevel > 1.5; }
+  /** altura do personagem na tela (px de mundo) */
+  private get height() { return 44 * this.baseScale; }
 
-  // ---------------- efeitos ----------------
+  // ---------------- efeitos (já existentes; nenhum efeito novo nesta etapa) ----------------
 
   private dustColor() {
     const c = this.groundColorAt ? this.groundColorAt(this.x, this.y) : 0xb8a27a;
-    return lighten(c, 0.7); // bem clara: poeira quase branca, puxando a cor do chão
+    return lighten(c, 0.7);
   }
 
-  /** uma nuvem de poeira com volume */
   private puff(x: number, y: number, color: number, dx: number, dy: number, size: number, life: number, front = false) {
     const s = this.baseScale * size;
     const p = this.scene.add.image(x, y, 'dust_puff').setTint(color).setScale(0.45 * s).setAlpha(0.95);
     p.setOrigin(0.5, 0.75).setDepth(front ? this.y + 1 : this.y - 1);
-    this.scene.tweens.add({
-      targets: p, x: x + dx, y: y + dy, scale: (1.25 + Math.random() * 0.35) * s, duration: life, ease: 'Cubic.out',
-    });
+    this.scene.tweens.add({ targets: p, x: x + dx, y: y + dy, scale: (1.25 + Math.random() * 0.35) * s, duration: life, ease: 'Cubic.out' });
     this.scene.tweens.add({ targets: p, alpha: 0, duration: life, ease: 'Quad.in', onComplete: () => p.destroy() });
   }
 
-  /** linhas de vento: deslocamento de ar atrás do corpo */
   private windLine(strength = 1) {
-    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
-    const v = body.velocity.clone();
+    const v = this.vel.clone();
     if (v.length() < 1) return;
     v.normalize();
     const len = (8 + Math.random() * 10) * this.baseScale * strength;
@@ -197,64 +252,60 @@ export class Actor {
     const y = this.y - h - this.z + v.x * sideOff * 0.3;
     const line = this.scene.add.rectangle(x, y, len, 1, 0xffffff, 0.55).setDepth(this.y + 2);
     line.setRotation(Math.atan2(v.y, v.x));
-    this.scene.tweens.add({
-      targets: line, x: x - v.x * 22, y: y - v.y * 22, scaleX: 0.2, alpha: 0, duration: 260 + Math.random() * 120,
-      ease: 'Quad.out', onComplete: () => line.destroy(),
-    });
+    this.scene.tweens.add({ targets: line, x: x - v.x * 22, y: y - v.y * 22, scaleX: 0.2, alpha: 0, duration: 260 + Math.random() * 120, ease: 'Quad.out', onComplete: () => line.destroy() });
   }
 
-  /** onda de ar no chão (sair do chão / aterrissar / arrancar) */
   private airRing(size: number, alpha = 0.6) {
     const r = this.scene.add.ellipse(this.x, this.y - 1, 26 * this.baseScale, 9 * this.baseScale)
       .setStrokeStyle(1.5, 0xffffff, alpha).setDepth(this.y - 1).setScale(0.35);
     this.scene.tweens.add({ targets: r, scale: size, alpha: 0, duration: 380, ease: 'Cubic.out', onComplete: () => r.destroy() });
   }
 
-  /** poeira de um passo de corrida (pé de trás) */
   private stepDust() {
-    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
-    if (this.hidden || body.velocity.length() < 40) return;
+    if (this.hidden || this.realSpeed < 40) return;
     const c = this.dustColor();
-    const v = body.velocity.clone().normalize();
+    const v = this.vel.clone().normalize();
     const n = 3 + Math.floor(Math.random() * 2);
     for (let i = 0; i < n; i++) {
       const side = (Math.random() - 0.5) * 8;
-      this.puff(
-        this.x - v.x * (4 + i * 2) + -v.y * side,
-        this.y - Math.random() * 2,
-        c,
-        -v.x * (10 + Math.random() * 12) + (Math.random() - 0.5) * 6,
-        -4 - Math.random() * 6 - v.y * 6,
-        0.7 + Math.random() * 0.6,
-        420 + Math.random() * 260,
-        i === 0 && v.y < 0,
-      );
+      this.puff(this.x - v.x * (4 + i * 2) + -v.y * side, this.y - Math.random() * 2, c,
+        -v.x * (10 + Math.random() * 12) + (Math.random() - 0.5) * 6, -4 - Math.random() * 6 - v.y * 6,
+        0.7 + Math.random() * 0.6, 420 + Math.random() * 260, i === 0 && v.y < 0);
     }
   }
 
-  /** nuvem em volta dos pés (pulo/aterrissagem) */
   private burstDust(n: number, spread: number, size = 1) {
     if (this.hidden) return;
     const c = this.dustColor();
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
-      const front = Math.sin(a) > 0.3;
-      this.puff(
-        this.x + Math.cos(a) * 5, this.y - 1 + Math.sin(a) * 2, c,
+      this.puff(this.x + Math.cos(a) * 5, this.y - 1 + Math.sin(a) * 2, c,
         Math.cos(a) * spread * (0.7 + Math.random() * 0.5), Math.sin(a) * spread * 0.35 - 3 - Math.random() * 4,
-        (0.8 + Math.random() * 0.6) * size, 460 + Math.random() * 260, front,
-      );
+        (0.8 + Math.random() * 0.6) * size, 460 + Math.random() * 260, Math.sin(a) > 0.3);
     }
   }
 
   // ---------------- ações ----------------
 
-  /** Começa um pulo. Retorna false se já estiver no ar. */
+  /**
+   * Pede um pulo. No chão (ou agachado): começa já. No ar ou aterrissando: fica
+   * guardado por `jumpBuffer` e sai assim que tocar o chão. Sem pulo duplo.
+   */
   jump(): boolean {
-    if (this.jumpPhase !== 'ground' || this.hidden) return false;
-    this.jumpPhase = 'crouch';
-    this.phaseT = 0;
-    return true;
+    if (this.hidden) return false;
+    if (this.jumpPhase === 'ground') {
+      this.jumpPhase = 'crouch';
+      this.phaseT = 0;
+      this.jumpBufferUntil = 0;
+      return true;
+    }
+    this.jumpBufferUntil = this.lastTime / 1000 + MOTION.jumpBuffer;
+    return false;
+  }
+
+  /** Ajoelha/agacha por um tempo (ex.: oração), usando a pose — sem achatar. */
+  kneel(ms: number) {
+    this.kneelUntil = this.lastTime + ms;
   }
 
   setLabel(show: boolean) {
@@ -283,6 +334,7 @@ export class Actor {
   face(d: Dir) {
     this.facing = d;
     this.dir8 = d;
+    this.idleVarDir = null;
     this.applyFrame();
   }
 
@@ -294,37 +346,76 @@ export class Actor {
 
   /** escolhe a direção visual (8 direções) com histerese para não piscar */
   private pickDir(vx: number, vy: number): Dir8 {
-    const a = Math.atan2(vy, vx); // 0 = direita, π/2 = baixo
-    const sector = Math.round(a / (Math.PI / 4)); // -4..4
+    const a = Math.atan2(vy, vx);
+    const sector = Math.round(a / (Math.PI / 4));
     const names: Record<string, Dir8> = {
       '0': 'right', '1': 'downright', '2': 'down', '3': 'downleft', '4': 'left', '-4': 'left',
       '-3': 'upleft', '-2': 'up', '-1': 'upright',
     };
     const cand = names[String(sector)];
     if (!this.moving || cand === this.dir8) return cand;
-    // só troca se o ângulo passou com folga da fronteira do setor atual
-    const centers: Record<Dir8, number> = {
-      right: 0, downright: 1, down: 2, downleft: 3, left: 4, upleft: -3, up: -2, upright: -1,
-    };
+    const centers: Record<Dir8, number> = { right: 0, downright: 1, down: 2, downleft: 3, left: 4, upleft: -3, up: -2, upright: -1 };
     let cur = centers[this.dir8] * (Math.PI / 4);
-    let diff = Math.abs(Phaser.Math.Angle.Wrap(a - cur));
-    if (this.dir8 === 'left') { cur = Math.PI; diff = Math.abs(Phaser.Math.Angle.Wrap(a - cur)); }
-    return diff > Math.PI / 8 + 0.12 ? cand : this.dir8;
+    if (this.dir8 === 'left') cur = Math.PI;
+    const diff = Math.abs(Phaser.Math.Angle.Wrap(a - cur));
+    // inversão de sentido (> 90°): troca na hora; pequenas variações: histerese
+    return diff > Math.PI / 2 || diff > Math.PI / 8 + 0.12 ? cand : this.dir8;
   }
 
+  private setDirFromVel(vx: number, vy: number) {
+    this.dir8 = this.pickDir(vx, vy);
+    this.facing = Math.abs(vx) >= Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
+  }
+
+  /** Velocidade direta (NPCs, cutscenes, perseguições): sem aceleração. */
   walk(vx: number, vy: number) {
     const body = this.sprite.body as Phaser.Physics.Arcade.Body;
     if (!body || !this.sprite.active) return;
+    this.vel.set(vx, vy);
     body.setVelocity(vx, vy);
     const m = Math.abs(vx) > 1 || Math.abs(vy) > 1;
-    this.speedNow = Math.hypot(vx, vy) / this.baseScale;
     if (m) {
-      if (!this.moving) this.phase = 0; // começa já no passo
-      this.dir8 = this.pickDir(vx, vy);
-      this.facing = Math.abs(vx) >= Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
+      this.setDirFromVel(vx, vy);
       this.moving = true;
-    } else if (this.moving) {
-      this.moving = false;
+    } else this.moving = false;
+  }
+
+  /**
+   * Jogador: comando (ix, iy ∈ [-1,1], já normalizado na diagonal) + modo.
+   * Acelera e desacelera em ~0,1 s, de forma independente do FPS.
+   */
+  drive(ix: number, iy: number, mode: MoveMode, dt: number) {
+    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+    if (!body || !this.sprite.active) return;
+    const mag = Math.min(1, Math.hypot(ix, iy));
+    const max = (mode === 'run' ? MOTION.runSpeed : this.crouched || mode === 'crouch' ? MOTION.crouchSpeed : MOTION.walkSpeed)
+      * this.baseScale * (this.airborne ? MOTION.airControl : 1);
+    const tx = mag > 0 ? (ix / mag) * max * mag : 0, ty = mag > 0 ? (iy / mag) * max * mag : 0;
+    const speeding = mag > 0 && Math.hypot(tx, ty) >= this.vel.length() - 1;
+    let ref: number, t: number;
+    if (speeding) {
+      // acelerar: chega em `max` em accelWalk/accelRun
+      this.decelFrom = 0;
+      ref = max;
+      t = mode === 'run' ? MOTION.accelRun : MOTION.accelWalk;
+    } else {
+      // frear: taxa fixa calculada no início da freada (para em decelWalk/decelRun)
+      if (!this.decelFrom) this.decelFrom = Math.max(1, this.vel.length());
+      ref = this.decelFrom;
+      t = this.decelFrom > MOTION.walkSpeed * this.baseScale * 1.2 ? MOTION.decelRun : MOTION.decelWalk;
+    }
+    const rate = ref / Math.max(0.02, t); // px/s²
+    const dx = tx - this.vel.x, dy = ty - this.vel.y;
+    const dl = Math.hypot(dx, dy), step = rate * dt;
+    if (dl <= step || dl < 0.5) this.vel.set(tx, ty);
+    else this.vel.set(this.vel.x + (dx / dl) * step, this.vel.y + (dy / dl) * step);
+    body.setVelocity(this.vel.x, this.vel.y);
+    if (mag > 0.05) {
+      // orientação segue o comando (vira na hora, mesmo ainda freando)
+      this.setDirFromVel(ix, iy);
+      this.moving = true;
+    } else {
+      this.moving = this.vel.length() > 4;
     }
   }
 
@@ -346,6 +437,66 @@ export class Actor {
   teleport(x: number, y: number) {
     this.sprite.setPosition(x, y);
     this.home = { x, y };
+    this.lastPos = { x, y };
+  }
+
+  // ---------------- estados ----------------
+
+  private scheduleBlink(now: number) {
+    this.blinkAt = now + Phaser.Math.FloatBetween(MOTION.blinkMin, MOTION.blinkMax);
+  }
+
+  private setState(s: ActorState) {
+    if (s === this.state) return;
+    this.prevState = this.state;
+    this.state = s;
+    this.stateT = 0;
+  }
+
+  /** decide o estado visual a partir do estado físico */
+  private updateState(dt: number) {
+    this.stateT += dt;
+    // andando: deslocamento real OU intenção de andar sem parede na frente (resposta no 1º quadro);
+    // empurrando a parede = não "anda no lugar"
+    const b = (this.sprite.body as Phaser.Physics.Arcade.Body).blocked;
+    const v = this.vel;
+    const pushing = (b.left && v.x < -1) || (b.right && v.x > 1) || (b.up && v.y < -1) || (b.down && v.y > 1);
+    const walking = this.moving && (this.instSpeed > 3 || this.realSpeed > 6 || (v.length() > 3 && !pushing));
+    const runningNow = this.running && walking;
+    if (this.jumpPhase === 'crouch') return this.setState('JUMP_PREPARE');
+    if (this.jumpPhase === 'air') {
+      return this.setState(Math.abs(this.vz) < this.jumpV * 0.18 ? 'JUMP_APEX' : this.vz > 0 ? 'JUMP_ASCEND' : 'JUMP_FALL');
+    }
+    if (this.jumpPhase === 'land') return this.setState('LAND');
+    const wantCrouch = this.crouching || this.lastTime < this.kneelUntil;
+    if (wantCrouch || this.crouchLevel > 0.05) {
+      if (wantCrouch && this.crouchLevel < 2.95) return this.setState('CROUCH_ENTER');
+      if (!wantCrouch) return this.setState('CROUCH_EXIT');
+      return this.setState(walking ? 'CROUCH_WALK' : 'CROUCH_IDLE');
+    }
+    if (runningNow) {
+      if (this.state === 'RUN' || (this.state === 'RUN_START' && this.stateT >= MOTION.runStart)) return this.setState('RUN');
+      if (this.state === 'RUN_START') return;
+      return this.setState(this.state === 'RUN_STOP' ? 'RUN' : 'RUN_START'); // voltar a correr cancela a freada
+    }
+    if ((this.state === 'RUN' || this.state === 'RUN_START') && !runningNow) return this.setState('RUN_STOP');
+    if (this.state === 'RUN_STOP' && this.stateT < MOTION.runStop && !walking) return;
+    if (walking) return this.setState('WALK');
+    if (this.state === 'IDLE_VARIATION' && this.stateT < MOTION.idleVariationTime) return;
+    if (this.isPlayer && this.idleT > this.idleVarAt && this.idleVarAt > 0) {
+      // olha discretamente para um lado (vizinho da direção atual) e volta
+      const side: Partial<Record<Dir8, Dir8[]>> = {
+        down: ['downleft', 'downright'], up: ['upleft', 'upright'], left: ['downleft', 'upleft'], right: ['downright', 'upright'],
+      };
+      const opts = side[this.dir8];
+      if (opts) {
+        this.idleVarDir = opts[Math.floor(Math.random() * opts.length)];
+        this.idleVarAt = this.idleT + Phaser.Math.FloatBetween(...MOTION.idleVariationAfter) + MOTION.idleVariationTime;
+        return this.setState('IDLE_VARIATION');
+      }
+    }
+    this.idleVarDir = null;
+    this.setState('IDLE');
   }
 
   // ---------------- quadros ----------------
@@ -355,73 +506,72 @@ export class Actor {
     return l <= 0 ? V_NORMAL : V_CROUCH[Math.min(3, l) - 1];
   }
 
-  /** escolhe o quadro certo para o estado atual */
+  /** escolhe o quadro (pose) do estado atual — só troca quando muda de fato */
   private applyFrame() {
     if (!this.sprite?.active) return;
     let variant = V_NORMAL;
     let col = 0;
-    if (this.jumpPhase === 'air') {
-      col = 1; // pernas abertas no ar
-    } else if (this.jumpPhase === 'crouch' || this.jumpPhase === 'land') {
-      // agacha antes de sair / ao tocar o chão (usa os quadros de agachar)
-      const k = this.jumpPhase === 'crouch'
-        ? Math.min(1, this.phaseT / ANTICIPATION)
-        : 1 - Math.min(1, this.phaseT / LAND_TIME);
-      variant = this.crouchVariant(Math.max(this.crouchLevel, k * 2.4));
-      col = this.moving ? SEQ_COLS[Math.floor(this.phase) % 4] : 0;
-    } else if (this.moving) {
-      const p = Math.floor(this.phase) % 4;
-      col = SEQ_COLS[p];
-      if (this.crouchLevel >= 2.5) variant = p % 2 ? V_CROUCH[1] : V_CROUCH[2]; // agachado com balanço
-      else if (this.crouchLevel >= 0.5) variant = this.crouchVariant(this.crouchLevel);
-      else variant = p % 2 ? V_LIFT : V_NORMAL; // corpo sobe na passagem
-    } else {
-      variant = this.crouchVariant(this.crouchLevel);
+    let dir = this.dir8;
+    const p = Math.floor(this.phase) % 4;
+    switch (this.state) {
+      case 'JUMP_PREPARE': variant = this.crouchVariant(1 + Math.min(1, this.phaseT / MOTION.jumpPrepare)); col = this.moving ? WALK_COLS[p] : 0; break;
+      case 'JUMP_ASCEND': col = 1; break; // pernas em impulso
+      case 'JUMP_APEX': col = 0; break; // transição curta no topo
+      case 'JUMP_FALL': col = 3; break; // pés se preparando para o contato
+      case 'LAND': variant = this.crouchVariant(this.phaseT < MOTION.landRecover * 0.5 ? 2 : 1); col = this.moving ? WALK_COLS[p] : 0; break;
+      case 'CROUCH_ENTER': case 'CROUCH_EXIT': case 'CROUCH_IDLE':
+        variant = this.crouchVariant(this.crouchLevel); break;
+      case 'CROUCH_WALK': variant = p % 2 ? V_CROUCH[1] : V_CROUCH[2]; col = WALK_COLS[p]; break;
+      case 'WALK': case 'RUN_START': case 'RUN':
+        col = WALK_COLS[p];
+        variant = p % 2 ? V_LIFT : V_NORMAL; // passagem: corpo 1px acima
+        break;
+      case 'RUN_STOP': col = 0; break; // pés plantados na freada
+      default: {
+        // IDLE / IDLE_VARIATION: respiração (pose de inspirar) + piscadas
+        if (this.state === 'IDLE_VARIATION') dir = this.idleVarDir ?? this.dir8;
+        const t = this.lastTime / 1000;
+        const inhale = (this.breathT % MOTION.breathCycle) < MOTION.breathCycle * 0.42;
+        variant = t < this.blinkUntil ? V_BLINK : inhale ? V_INHALE : V_NORMAL;
+      }
     }
-    const f = frameIndex(variant, this.dir8, col);
-    if (this.sprite.frame.name !== String(f) && Number(this.sprite.frame.name) !== f) this.sprite.setFrame(f);
+    const f = frameIndex(variant, dir, col);
+    if (Number(this.sprite.frame.name) !== f) this.sprite.setFrame(f);
   }
 
-  /** Avança o pulo e devolve a deformação (amassar/esticar) do momento. */
-  private stepJump(dt: number): { sx: number; sy: number } {
+  /** força/gravidade do pulo calculadas pela altura e duração desejadas */
+  private get jumpV() { return (4 * this.height * MOTION.jumpHeightFrac) / MOTION.jumpDuration; }
+  private get gravity() { return (8 * this.height * MOTION.jumpHeightFrac) / (MOTION.jumpDuration * MOTION.jumpDuration); }
+
+  private stepJump(dt: number) {
     this.phaseT += dt;
-    switch (this.jumpPhase) {
-      case 'crouch': {
-        const k = Math.min(1, this.phaseT / ANTICIPATION);
-        if (this.phaseT >= ANTICIPATION) {
-          this.jumpPhase = 'air';
-          this.phaseT = 0;
-          this.vz = JUMP_V;
-          this.crouchLevel = 0;
-          this.burstDust(4, 14, 1.0); // poeira do pulo reduzida pela metade
-          this.airRing(1.5, 0.55);
-          for (let i = 0; i < 3; i++) this.windLine(0.8);
-        }
-        return { sx: 1 + 0.06 * k, sy: 1 - 0.04 * k };
+    if (this.jumpPhase === 'crouch' && this.phaseT >= MOTION.jumpPrepare) {
+      this.jumpPhase = 'air';
+      this.phaseT = 0;
+      this.vz = this.jumpV;
+      this.crouchLevel = 0;
+      this.burstDust(4, 14, 1.0);
+      this.airRing(1.5, 0.55);
+      for (let i = 0; i < 3; i++) this.windLine(0.8);
+    } else if (this.jumpPhase === 'air') {
+      // fórmula exata (não acumula erro): mesma altura e duração em qualquer FPS
+      const t = this.phaseT, v0 = this.jumpV, g = this.gravity;
+      this.vz = v0 - g * t;
+      this.z = v0 * t - 0.5 * g * t * t;
+      if (this.z <= 0 && t > 0) {
+        this.z = 0;
+        this.vz = 0;
+        this.jumpPhase = 'land';
+        this.phaseT = 0;
+        this.burstDust(6, 20, 1.1);
+        this.airRing(2, 0.7);
       }
-      case 'air': {
-        this.vz -= GRAVITY * dt;
-        this.z += this.vz * dt;
-        if (this.z <= 0) {
-          this.z = 0;
-          this.vz = 0;
-          this.jumpPhase = 'land';
-          this.phaseT = 0;
-          this.burstDust(6, 20, 1.1); // poeira da aterrissagem reduzida pela metade
-          this.airRing(2, 0.7);
-          return { sx: 1.14, sy: 0.88 };
-        }
-        const s = Phaser.Math.Clamp(this.vz / JUMP_V, -1, 1);
-        return { sx: 1 - 0.05 * s, sy: 1 + 0.08 * s };
+    } else if (this.jumpPhase === 'land') {
+      const buffered = this.lastTime / 1000 <= this.jumpBufferUntil;
+      if (this.phaseT >= MOTION.landRecover || (buffered && this.phaseT >= MOTION.landRecover * 0.4)) {
+        this.jumpPhase = 'ground';
+        if (buffered) this.jump(); // pulo guardado sai na hora
       }
-      case 'land': {
-        const k = Math.min(1, this.phaseT / LAND_TIME);
-        if (k >= 1) this.jumpPhase = 'ground';
-        const e = 1 - k;
-        return { sx: 1 + 0.1 * e * e, sy: 1 - 0.08 * e * e };
-      }
-      default:
-        return { sx: 1, sy: 1 };
     }
   }
 
@@ -445,46 +595,64 @@ export class Actor {
         if (Math.random() < 0.55) {
           const a = Math.random() * Math.PI * 2;
           const rr = Math.random() * this.wander;
-          const tx = this.home.x + Math.cos(a) * rr, ty = this.home.y + Math.sin(a) * rr;
-          this.target = { x: tx, y: ty, speed: 26 };
-          setTimeout(() => {
-            if (this.target && !this.target.resolve) { this.target = null; this.walk(0, 0); }
-          }, 2200);
+          this.target = { x: this.home.x + Math.cos(a) * rr, y: this.home.y + Math.sin(a) * rr, speed: 26 };
+          setTimeout(() => { if (this.target && !this.target.resolve) { this.target = null; this.walk(0, 0); } }, 2200);
         }
       }
     }
 
-    // agachar/levantar suave (passa pelos 3 níveis)
-    const wantCrouch = this.crouching && !this.airborne ? 3 : 0;
+    // velocidade REAL (com colisões): passos acompanham o deslocamento de verdade
+    if (dt > 0) {
+      this.instSpeed = Math.hypot(this.x - this.lastPos.x, this.y - this.lastPos.y) / dt / this.baseScale;
+      this.realSpeed += (this.instSpeed - this.realSpeed) * Math.min(1, dt * 20);
+    }
+    this.lastPos = { x: this.x, y: this.y };
+
+    // agachar/levantar: passa pelos 3 níveis de pose
+    const wantCrouch = (this.crouching || time < this.kneelUntil) && !this.airborne ? 3 : 0;
     if (this.crouchLevel !== wantCrouch) {
-      const step = CROUCH_RATE * dt;
-      this.crouchLevel = wantCrouch > this.crouchLevel
-        ? Math.min(wantCrouch, this.crouchLevel + step)
-        : Math.max(wantCrouch, this.crouchLevel - step);
+      const step = MOTION.crouchRate * dt;
+      this.crouchLevel = wantCrouch > this.crouchLevel ? Math.min(wantCrouch, this.crouchLevel + step) : Math.max(wantCrouch, this.crouchLevel - step);
     }
 
-    // relógio dos passos: cadência acompanha a velocidade
-    const running = this.running && this.moving && !this.airborne;
-    if (this.moving && this.jumpPhase !== 'air') {
-      const rate = this.crouched ? 0.75 : Phaser.Math.Clamp(this.speedNow / WALK_SPEED, 0.45, 2.2);
-      this.phase += dt * WALK_FPS * rate;
+    this.stepJump(dt);
+    this.updateState(dt);
+
+    // repouso: respiração, piscadas e olhadas — qualquer ação cancela na hora
+    const idle = this.state === 'IDLE' || this.state === 'IDLE_VARIATION' || this.state === 'CROUCH_IDLE';
+    if (idle) {
+      this.idleT += dt;
+      this.breathT += dt;
+      const t = time / 1000;
+      if (t >= this.blinkAt) { this.blinkUntil = t + MOTION.blinkTime; this.scheduleBlink(t); }
+      if (this.idleVarAt === 0) this.idleVarAt = Phaser.Math.FloatBetween(...MOTION.idleVariationAfter);
+    } else {
+      this.idleT = 0;
+      this.idleVarAt = 0;
+      this.blinkUntil = 0;
+    }
+
+    // ciclo de passos: avança pela distância percorrida (sem patinar)
+    const running = this.state === 'RUN' || this.state === 'RUN_START';
+    if ((this.state === 'WALK' || running || this.state === 'CROUCH_WALK') && dt > 0) {
+      const stride = this.state === 'CROUCH_WALK' ? MOTION.crouchSpeed / MOTION.crouchFps : running ? MOTION.runStride : MOTION.walkStride;
+      this.phase += (this.realSpeed * dt) / stride;
       const p = Math.floor(this.phase) % 4;
       if (p !== this.lastStep) {
         this.lastStep = p;
-        if (running && p % 2 === 0) this.stepDust(); // pé tocando o chão
+        if (running && p % 2 === 0) this.stepDust();
       }
-    } else {
+    } else if (!this.moving) {
       this.lastStep = -1;
     }
 
-    // corrida: poeira contínua atrás + vento; arrancada com onda de ar
+    // efeitos de corrida já existentes
     if (running && !this.hidden) {
       if (!this.wasRunning) { this.airRing(1.3, 0.45); this.burstDust(5, 10, 0.9); }
       this.trailT += dt;
       if (this.trailT > 0.07) {
         this.trailT = 0;
-        const body = this.sprite.body as Phaser.Physics.Arcade.Body;
-        const v = body.velocity.clone().normalize();
+        const v = this.vel.clone().normalize();
         this.puff(this.x - v.x * 6, this.y - 1, this.dustColor(), -v.x * 8, -3 - Math.random() * 3, 0.55 + Math.random() * 0.3, 360);
       }
       this.windT += dt;
@@ -492,52 +660,34 @@ export class Actor {
     }
     this.wasRunning = running;
 
-    const def = this.stepJump(dt);
     this.applyFrame();
 
-    // corrida com mais movimento: amassa no contato e estica na passagem
-    let rsx = 1, rsy = 1, bob = 0;
-    if (running) {
-      const s = Math.sin(this.phase * Math.PI); // 0 no contato, ±1 na passagem
-      const a = Math.abs(s);
-      rsx = 1.035 - 0.06 * a;
-      rsy = 0.96 + 0.08 * a;
-      bob = 2.2 * a; // pequenos saltos a cada passada
-    }
-
+    // escala SEMPRE fixa: nenhuma deformação do corpo
     const sc = this.baseScale;
-    if (!this.scene.tweens.isTweening(this.sprite)) {
-      // respiração em repouso (todos os personagens, cada um no seu ritmo)
-      const idle = !this.moving && !this.airborne;
-      const b = idle ? Math.sin((time / BREATH_MS) * Math.PI * 2 + this.breathPhase) : 0;
-      this.sprite.setScale(sc * def.sx * rsx, sc * def.sy * rsy * (1 + (this.crouched ? 0.012 : 0.02) * b));
-    }
+    if (!this.scene.tweens.isTweening(this.sprite) && (this.sprite.scaleX !== sc || this.sprite.scaleY !== sc)) this.sprite.setScale(sc);
 
-    // altura (pulo + saltinho da corrida): sobe só o desenho; o corpo físico fica no chão
+    // altura do desenho: pulo + suspensão da corrida (desloca, não deforma)
+    const bob = running ? MOTION.runBobPx * Math.abs(Math.sin(this.phase * Math.PI)) : 0;
     const lift = this.z + bob;
-    const syNow = this.sprite.scaleY || 1;
-    const hh = lift / syNow;
+    const hh = lift / (this.sprite.scaleY || 1);
     this.sprite.setDisplayOrigin(16, 48 + hh);
     (this.sprite.body as Phaser.Physics.Arcade.Body).setOffset(9, 39 + hh);
 
-    // inclinação para frente ao correr (mais forte de lado, leve nas diagonais)
-    const side = this.dir8.includes('right') ? 1 : this.dir8.includes('left') ? -1 : 0;
-    const diag = side !== 0 && this.dir8 !== 'right' && this.dir8 !== 'left';
-    const want = running ? side * (diag ? 7 : 11) : 0;
-    this.lean += (want - this.lean) * Math.min(1, dt * 12);
-    this.sprite.setAngle(Math.abs(this.lean) < 0.2 ? 0 : this.lean);
+    // inclinação discreta só de lado ao correr (provisória até existir pose de corrida)
+    const side = this.dir8 === 'right' ? 1 : this.dir8 === 'left' ? -1 : 0;
+    const want = running ? side * MOTION.runLeanDeg : 0;
+    this.lean += (want - this.lean) * Math.min(1, dt * 14);
+    const ang = Math.abs(this.lean) < 0.3 ? 0 : this.lean;
+    if (this.sprite.angle !== ang) this.sprite.setAngle(ang);
 
     this.sprite.setDepth(this.y);
-    // sombra: acompanha passada, agachamento e altura
     const hk = Phaser.Math.Clamp(1 - lift / 70, 0.45, 1);
-    const stepPulse = this.moving && !this.airborne ? 1 - 0.1 * Math.abs(Math.sin(this.phase * Math.PI)) : 1;
     this.shadow
       .setPosition(this.x, this.y - 1)
       .setDepth(this.y - 2)
-      .setScale(stepPulse * hk * (1 + 0.12 * (this.crouchLevel / 3)), stepPulse * hk)
+      .setScale(hk * (1 + 0.12 * (this.crouchLevel / 3)), hk)
       .setAlpha(hk);
     if (this.softShadow) {
-      // penumbra: elipse larga e suave (textura radial "light" pintada de preto)
       this.softShadow
         .setPosition(this.x, this.y - 1)
         .setDepth(this.y - 3)
@@ -545,9 +695,26 @@ export class Actor {
         .setAlpha(0.55 * hk)
         .setVisible(!this.hidden);
     }
-    const top = this.y - 50 * sc - this.z + this.crouchLevel * 2 * sc;
+    const top = this.y - 50 * sc - this.z + this.crouchLevel * 1.5 * sc;
     this.label?.setPosition(this.x, top).setDepth(9050);
     this.emote?.setPosition(this.x, top - (this.label?.visible ? 10 : 0)).setDepth(9051);
+    this.updateDebug(top);
+  }
+
+  /** F8: estado, estado anterior, direção, quadro, velocidade, pulo e tempo no estado */
+  private updateDebug(top: number) {
+    if (!this.debug) { if (this.debugText) { this.debugText.destroy(); this.debugText = undefined; } return; }
+    if (!this.debugText) {
+      this.debugText = this.scene.add.text(0, 0, '', {
+        fontFamily: 'monospace', fontSize: '7px', color: '#9fffb0', backgroundColor: '#000000aa', resolution: 3,
+      }).setOrigin(0.5, 1).setDepth(9800);
+    }
+    this.debugText.setText([
+      `${this.state} ← ${this.prevState}  ${this.stateT.toFixed(2)}s`,
+      `dir ${this.dir8}  quadro ${this.sprite.frame.name}`,
+      `vel ${this.vel.length().toFixed(0)} real ${this.realSpeed.toFixed(0)}`,
+      `z ${this.z.toFixed(1)} vz ${this.vz.toFixed(0)} chão ${this.jumpPhase === 'ground' ? 'sim' : 'não'}`,
+    ]).setPosition(this.x, top - 14);
   }
 
   destroy() {
@@ -556,5 +723,6 @@ export class Actor {
     this.softShadow?.destroy();
     this.label?.destroy();
     this.emote?.destroy();
+    this.debugText?.destroy();
   }
 }

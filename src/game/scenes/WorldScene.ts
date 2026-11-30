@@ -11,7 +11,7 @@ import { hasFlag, setFlag, addFragment, CAVE } from '../../core/story';
 import { goChapter } from '../../ui/screens/Title';
 import { OBJ_GLOW, NEON_COLORS, drawDrone } from '../gfx/procgenReal';
 import { music, sfx, bleat, waterAmbience } from '../../audio/audio';
-import { Actor, WALK_SPEED, RUN_SPEED, CROUCH_SPEED } from '../systems/Actor';
+import { Actor, type MoveMode } from '../systems/Actor';
 import type { Galileia3D } from '../gfx/galileia3d';
 import { spawnAmbient } from '../systems/ambient';
 import { FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
@@ -2166,10 +2166,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   pose(p: 'pray' | 'write' | 'idle') {
-    const s = this.player.sprite;
     if (p === 'pray') {
       this.player.face('up');
-      this.tweens.add({ targets: s, scaleY: 0.86, duration: 300, yoyo: true, hold: 1600 });
+      this.player.kneel(1900); // ajoelha com a pose de agachar (antes: scaleY achatava o corpo)
       const g = this.add.image(this.player.x, this.player.y - 30, 'light').setScale(0.3).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD).setTint(0xfff0c0).setDepth(9000);
       this.tweens.add({ targets: g, alpha: 0.5, scale: 1, yoyo: true, duration: 1100, onComplete: () => g.destroy() });
       sfx('pray');
@@ -2399,6 +2398,8 @@ export class WorldScene extends Phaser.Scene {
     this.keys.C = kb.addKey('C', false);
     this.keys.SPACE = kb.addKey('SPACE', false);
     kb.removeCapture('SPACE');
+    // F8: modo de depuração do protagonista (estado, quadro, velocidade, pulo) — desligado por padrão
+    kb.on('keydown-F8', () => { this.player.debug = !this.player.debug; });
     // ao trocar de janela com uma tecla apertada, solta as teclas
     const reset = () => kb.resetKeys();
     window.addEventListener('blur', reset);
@@ -2457,8 +2458,8 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  /** Corrida, pulo e estamina do jogador. Devolve a velocidade a usar. */
-  updateRunJump(dt: number, time: number, block: boolean, moving: boolean): number {
+  /** Corrida, pulo e estamina do jogador. Devolve o modo de movimento (andar/correr/agachado). */
+  updateRunJump(dt: number, time: number, block: boolean, moving: boolean): MoveMode {
     if (block) this.lastBlocked = time;
     const k = this.keys;
     const crouch = !block && (k.C.isDown || touchInput.crouch);
@@ -2497,8 +2498,8 @@ export class WorldScene extends Phaser.Scene {
         bus.emit('stamina');
       }
     }
-    if (running) return RUN_SPEED;
-    return this.player.crouched ? CROUCH_SPEED : WALK_SPEED;
+    if (running) return 'run';
+    return crouch || this.player.crouched ? 'crouch' : 'walk';
   }
 
   tryInteract() {
@@ -2541,8 +2542,9 @@ export class WorldScene extends Phaser.Scene {
       if (len > 1) { vx /= len; vy /= len; }
     }
     // 8 direções (cima, baixo, lados e diagonais); Shift corre, C agacha, Espaço pula
-    const speed = this.updateRunJump(dt, time, block, vx !== 0 || vy !== 0);
-    if (!this.player.target) this.player.walk(vx * speed, vy * speed);
+    // (velocidade com aceleração/desaceleração curtas, independente do FPS — ver MOTION em Actor.ts)
+    const mode = this.updateRunJump(dt, time, block, vx !== 0 || vy !== 0);
+    if (!this.player.target) this.player.drive(vx, vy, mode, dt);
     this.player.update(time);
     for (const a of this.npcs.values()) a.update(time);
     this.fadeCanopies(dt);
