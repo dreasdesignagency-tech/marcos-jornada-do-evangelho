@@ -26,6 +26,11 @@ export function speaker(who: string | undefined, chapter: number): { name: strin
   if (who === 'sistema') return { name: 'REFÚGIO · Sistema', look: null };
   if (who === 'eden') return { name: 'ÉDEN', look: null };
   if (who === 'porteiro') return { name: 'Porteiro', look: LOOKS.agente };
+  if (who.startsWith('amb:')) {
+    // morador do mapa: amb:Nome:visual
+    const [, name, look] = who.split(':');
+    return { name, look: LOOKS[look] ?? null };
+  }
   const def = getChapter(chapter);
   const n = def?.npcs.find((x) => x.id === who);
   if (n) return { name: n.name, look: resolveLook(n.look) };

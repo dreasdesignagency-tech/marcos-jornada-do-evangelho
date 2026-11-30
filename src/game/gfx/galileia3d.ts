@@ -3,6 +3,7 @@
 // um sprite próprio, ordenado pela profundidade. A colisão sai da silhueta real de cada modelo:
 // onde o modelo aparece na tela, o jogador não passa (nada de andar sobre folhas ou telhados).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GAL_GROUND, GAL_ROCK } from '../maps/galileia3dData';
 import { TREES, PALMS, BUSHES, FIRE } from './galileiaAnim';
 
@@ -610,6 +611,11 @@ function boulders() {
         b.rotation.y = rnd() * 6;
         const ox = rr(-5, 5), oy = i ? rr(2, 6) : rr(0, 4);
         decor.add(at(b, cx + ox, r * 0.3, (cy + oy) * S));
+        if (rnd() < 0.5) {
+          const moss = mottled(new THREE.SphereGeometry(r * 0.75, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2.6), '#5d8f36', 0.15);
+          moss.scale.set(1, 0.5, 0.9);
+          decor.add(at(moss, cx + ox, r * 0.3 + r * 0.38, (cy + oy) * S));
+        }
         if (rnd() < 0.35 && GAL_GROUND[Math.floor(cy / 8)][Math.floor(cx / 8)] === 'g') {
           const tuft = mottled(new THREE.IcosahedronGeometry(4, 0), '#5a9a36', 0.15, 0.7);
           decor.add(at(tuft, cx + rr(-9, 9), 2, (cy + 7) * S));
@@ -693,7 +699,9 @@ function paintGround() {
     let r = c[0], g = c[1], b = c[2];
     const v = (n1 - 0.5) * 34 + (dn - 0.5) * 14;
     if (k === 'g') {
-      r += v * 0.7; g += v; b += v * 0.4;
+      r += v * 0.7 - 8; g += v - 4; b += v * 0.4 - 6;
+      const patch = vnoise(x * 0.012 + 3, y * 0.012);
+      if (patch > 0.62) { r -= 22; g -= 14; b -= 12; } // manchas de sombra/musgo
       if (dn > 0.93) { r -= 30; g -= 34; b -= 20; }
       else if (dn < 0.05) { r += 26; g += 28; b += 10; }
       const fl = hash(Math.floor(x / 3), Math.floor(y / 3));
@@ -704,7 +712,7 @@ function paintGround() {
       const col = Math.floor((x + off) / 15);
       const lx = (x + off) % 15, ly = y % 11;
       const sv = (hash(col, row) - 0.5) * 26;
-      if (lx === 0 || ly === 0) { r = 168; g = 148; b = 112; }
+      if (lx === 0 || ly === 0) { if (vnoise(x * 0.03, y * 0.03) > 0.55) { r = 96; g = 128; b = 62; } else { r = 156; g = 138; b = 104; } }
       else { r += sv + v * 0.4; g += sv + v * 0.4; b += sv * 0.9 + v * 0.3; if (lx === 1 || ly === 1) { r += 12; g += 12; b += 10; } if (lx === 14 || ly === 10) { r -= 14; g -= 14; b -= 12; } }
     } else if (k === 'd') {
       const rip = Math.sin(x * 0.11 + y * 0.03 + n1 * 6);
@@ -725,13 +733,114 @@ function paintGround() {
   return cv;
 }
 
+/** Contorno escuro de 1 px em volta do objeto (dá o acabamento de pixel-art). */
+function outline(cx: CanvasRenderingContext2D, w: number, h: number) {
+  const img = cx.getImageData(0, 0, w, h);
+  const a = img.data;
+  const src = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) src[i] = a[i * 4 + 3] > 110 ? 1 : 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (src[i]) continue;
+    if ((x > 0 && src[i - 1]) || (x < w - 1 && src[i + 1]) || (y > 0 && src[i - w]) || (y < h - 1 && src[i + w])) {
+      a[i * 4] = 28; a[i * 4 + 1] = 18; a[i * 4 + 2] = 12; a[i * 4 + 3] = 190;
+    }
+  }
+  cx.putImageData(img, 0, 0);
+}
+
+/** Pinheiro: cones empilhados (mistura com as árvores copadas, como numa floresta densa). */
+function pine(cx: number, cy: number, r: number) {
+  const g = new THREE.Group();
+  const yb = cy + r * 0.95;
+  const base = P(cx, yb);
+  const H = r * 2.3;
+  g.add(at(mottled(new THREE.CylinderGeometry(r * 0.07, r * 0.12, H * 0.5, 6), '#5a3a24', 0.1), base.x, H * 0.25, base.z));
+  const greens = ['#2f6a34', '#3a7a3a', '#2a5e30', '#44863e'];
+  for (let i = 0; i < 4; i++) {
+    const t = i / 4;
+    const rad = r * (0.78 - t * 0.17);
+    const cone = mottled(new THREE.ConeGeometry(rad, r * 0.75, 8, 2), greens[i % greens.length], 0.12, rad * 0.08);
+    cone.rotation.y = rnd() * 3;
+    g.add(at(cone, base.x, H * 0.3 + t * H * 0.55, base.z));
+  }
+  addObj(g, yb, 'tree');
+}
+
+/** Vegetação rasteira (tufos, flores, cogumelos e samambaias) numa malha só, no chão. */
+function groundCover() {
+  const parts: THREE.BufferGeometry[] = [];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, h: number, rx = 0, rz = 0, ry = 0, sc = 1) => {
+    const gg = geo.index ? geo.toNonIndexed() : geo.clone();
+    const c = hex(color);
+    const k = 0.85 + rnd() * 0.3;
+    const cols = new Float32Array(gg.getAttribute('position').count * 3);
+    for (let i = 0; i < cols.length; i += 3) { cols[i] = c.r * k; cols[i + 1] = c.g * k; cols[i + 2] = c.b * k; }
+    gg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    gg.deleteAttribute('uv');
+    m.compose(new THREE.Vector3(x, h, y * S), q.setFromEuler(e.set(rx, ry, rz)), new THREE.Vector3(sc, sc, sc));
+    gg.applyMatrix4(m);
+    parts.push(gg);
+  };
+  const blade = new THREE.ConeGeometry(0.9, 7, 3);
+  const leaf = new THREE.SphereGeometry(1, 5, 3).scale(3.6, 0.6, 1.3).translate(3.2, 0, 0);
+  const flower = new THREE.IcosahedronGeometry(1.4, 0);
+  const cap = new THREE.SphereGeometry(2.4, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2);
+  const stem = new THREE.CylinderGeometry(0.7, 0.9, 3, 5);
+  for (let cy = 0; cy < 128; cy++) for (let cx = 0; cx < 192; cx++) {
+    const k = GAL_GROUND[cy][cx];
+    if (k !== 'g' && !(k === 's' && rnd() < 0.08)) continue;
+    if (GAL_ROCK[cy >> 1][cx >> 1] === '#') continue;
+    const n = rnd();
+    if (n > 0.55) continue;
+    const x = cx * 8 + rnd() * 8, y = cy * 8 + rnd() * 8;
+    const greens = ['#4f8f2f', '#62a63a', '#3f7a28', '#78b848'];
+    if (n < 0.33) {
+      // tufo de grama
+      for (let i = 0; i < 5; i++) add(blade, greens[Math.floor(rnd() * 4)], x + rr(-2.5, 2.5), y + rr(-1.5, 1.5), 3, rr(-0.4, 0.4), rr(-0.4, 0.4));
+    } else if (n < 0.44) {
+      // samambaia: folhas achatadas em leque
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        add(leaf, greens[i % 2 ? 0 : 2], x, y, 2.2, 0, -0.35, a + rr(-0.2, 0.2), 1);
+      }
+    } else if (n < 0.51) {
+      // flores
+      const fc = ['#f4f0e0', '#c879d8', '#f2c94c', '#e8604a', '#7ab0f0'][Math.floor(rnd() * 5)];
+      for (let i = 0; i < 3; i++) {
+        const fx = x + rr(-3, 3), fy = y + rr(-2, 2);
+        add(blade, '#4f8f2f', fx, fy, 3);
+        add(flower, fc, fx, fy, 6.5);
+      }
+    } else if (n < 0.525) {
+      // cogumelos
+      for (let i = 0; i < 2; i++) {
+        const fx = x + rr(-3, 3), fy = y + rr(-2, 2);
+        add(stem, '#efe4cc', fx, fy, 1.5);
+        add(cap, rnd() < 0.6 ? '#c0392b' : '#a07040', fx, fy, 3);
+      }
+    } else {
+      // pedrinhas
+      add(flower, '#9a948a', x, y, 0.8, rnd(), rnd(), rnd(), rr(1, 1.8));
+    }
+  }
+  if (!parts.length) return;
+  const geo = mergeGeometries(parts);
+  if (!geo) return;
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, mat('#fff', { vc: true }));
+  mesh.receiveShadow = true;
+  decor.add(mesh);
+}
+
 // ---------------- cena completa ----------------
 function buildScene() {
   seed = 7;
   objs.length = 0;
   decor.clear();
   const fixT: Record<string, number[]> = { '515,795': [505, 760, 42], '553,60': [553, 55, 82], '430,138': [425, 140, 30] };
-  for (const t of TREES) { const [cx, cy, r] = fixT[t[0] + ',' + t[1]] ?? t; tree(cx, cy, r); }
+  for (const t of TREES) { const [cx, cy, r] = fixT[t[0] + ',' + t[1]] ?? t; if ((cx < 240 && (cx + cy) % 3 !== 0) || (cx < 60)) pine(cx, cy, r); else tree(cx, cy, r); }
   const fixP: Record<string, number[] | null> = { '845,712': null, '1444,307': [1468, 302, 54], '1075,361': null, '1175,369': [1192, 369, 46] };
   for (const p of PALMS) { const v = fixP[p[0] + ',' + p[1]]; if (v === null) continue; const [cx, cy, r] = v ?? p; palm(cx, cy, r); }
   BUSHES.forEach(([cx, cy, r], i) => bush(cx, cy, r, i % 3 === 0));
@@ -795,6 +904,7 @@ function buildScene() {
   for (const [x0, y0, x1, y1] of [[253, 272, 385, 354], [138, 304, 216, 386], [104, 164, 133, 196], [675, 928, 703, 986], [1470, 752, 1536, 802]]) reeds(x0, y0, x1, y1);
   steps(228, 316, 760, 800, 4);
   boulders();
+  groundCover();
   pier();
   boat(1050, 1230, 862, true);
   boat(1272, 1400, 838, false);
@@ -821,9 +931,9 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene();
-  const hemi = new THREE.HemisphereLight(0xfff4e2, 0x8a7a5a, 1.55);
+  const hemi = new THREE.HemisphereLight(0xffeedd, 0x6a5a40, 1.3);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff0d6, 2.6);
+  const sun = new THREE.DirectionalLight(0xffe2b8, 3.0);
   const ctr = new THREE.Vector3(G3_W / 2, 0, (G3_H / 2) * S);
   sun.position.copy(ctr).add(new THREE.Vector3(-520, 1000, -420));
   sun.target.position.copy(ctr);
@@ -919,6 +1029,7 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
         if (gx >= 0 && gy >= 0 && gx < cols && gy < rows) cover[gy * cols + gx] += 1;
       }
     }
+    outline(cx, w, h);
   }
   renderer.dispose();
   renderer.forceContextLoss();

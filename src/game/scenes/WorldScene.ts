@@ -13,6 +13,7 @@ import { OBJ_GLOW, NEON_COLORS, drawDrone } from '../gfx/procgenReal';
 import { music, sfx, bleat, waterAmbience } from '../../audio/audio';
 import { Actor, WALK_SPEED, RUN_SPEED, CROUCH_SPEED } from '../systems/Actor';
 import type { Galileia3D } from '../gfx/galileia3d';
+import { spawnAmbient } from '../systems/ambient';
 import { FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
 
 // Estamina: ~15 s de corrida com a barra cheia
@@ -261,6 +262,7 @@ export class WorldScene extends Phaser.Scene {
     bus.emit('stamina');
 
     this.spawnNpcs();
+    spawnAmbient(this);
     this.restoreSceneState();
     this.spawnScrolls();
     this.spawnSide();
@@ -718,6 +720,13 @@ export class WorldScene extends Phaser.Scene {
     }
     // fogueira do acampamento
     this.placeObj('fire', ANIM_FIRE.x * MS, (ANIM_FIRE.y + 10) * MS);
+    // tochas nas portas, na sinagoga e no cais (luz quente e chamas animadas)
+    for (const [x, y] of [[904, 652], [1215, 566], [1432, 566], [642, 802], [700, 856], [1062, 742], [1342, 742], [560, 300]]) this.placeObj('torch', x * MS, y * MS, { solid: false });
+    // brasas subindo da fogueira
+    this.add.particles(ANIM_FIRE.x * MS, (ANIM_FIRE.y + 4) * MS, 'dot', {
+      x: { min: -12, max: 12 }, speedY: { min: -40, max: -18 }, speedX: { min: -8, max: 8 }, lifespan: 1600,
+      alpha: { start: 1, end: 0 }, scale: { start: 1.2, end: 0.4 }, tint: [0xffb040, 0xff7020, 0xffe080], frequency: 140, blendMode: 'ADD',
+    }).setDepth(ANIM_FIRE.y * MS + 40);
   }
 
   buildProc() {
@@ -2240,7 +2249,47 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** Vinheta (bordas escuras) e luz no ar: deixa qualquer mapa mais ambientado. */
+  setupAtmosphere() {
+    const amb = this.def.map.ambience;
+    if (!this.textures.exists('vignette')) {
+      const c = this.textures.createCanvas('vignette', 256, 256)!;
+      const x = c.getContext();
+      const g = x.createRadialGradient(128, 128, 70, 128, 128, 182);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.7, 'rgba(10,6,4,0.28)');
+      g.addColorStop(1, 'rgba(8,4,2,0.62)');
+      x.fillStyle = g;
+      x.fillRect(0, 0, 256, 256);
+      c.refresh();
+    }
+    const v = this.add.image(0, 0, 'vignette').setOrigin(0).setScrollFactor(0).setDepth(9450);
+    const fit = () => {
+      const cam = this.cameras.main;
+      // compensa o zoom da câmera (objetos com scrollFactor 0 também são escalados)
+      v.setDisplaySize(this.scale.width / cam.zoom, this.scale.height / cam.zoom).setPosition(this.scale.width * (1 - 1 / cam.zoom) / 2, this.scale.height * (1 - 1 / cam.zoom) / 2);
+    };
+    fit();
+    this.scale.on('resize', fit);
+    this.events.on('update', fit);
+    this.events.once('shutdown', () => { this.scale.off('resize', fit); this.events.off('update', fit); });
+    if (amb === 'neon' || amb === 'shelter' || amb === 'cave') return;
+    // poeira dourada flutuando na luz
+    this.add.particles(0, 0, 'dot', {
+      x: { min: 0, max: this.worldW }, y: { min: 0, max: this.worldH }, lifespan: 7000, speedY: { min: -10, max: -3 }, speedX: { min: -5, max: 6 },
+      alpha: { start: 0, end: 0.7, ease: 'Sine.inOut' }, scale: { min: 0.6, max: 1.2 }, tint: [0xfff0b0, 0xffe080, 0xffffff], frequency: TOUCH ? 140 : 70, blendMode: 'ADD',
+    }).setDepth(9010);
+    if (amb === 'dusk' || amb === 'dawn') {
+      // vaga-lumes piscando
+      this.add.particles(0, 0, 'dot', {
+        x: { min: 0, max: this.worldW }, y: { min: 0, max: this.worldH }, lifespan: 3200, speed: { min: 6, max: 18 },
+        alpha: { values: [0, 1, 0.2, 1, 0] }, scale: 1.4, tint: [0xd8ff70, 0xfff27a], frequency: TOUCH ? 160 : 90, blendMode: 'ADD',
+      }).setDepth(9010);
+    }
+  }
+
   setupAmbient() {
+    this.setupAtmosphere();
     const amb = this.def.map.ambience;
     const cam = this.cameras.main;
     if (amb === 'neon') return this.setupNeonWorld();
