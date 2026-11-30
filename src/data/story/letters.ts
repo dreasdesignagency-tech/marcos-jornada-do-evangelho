@@ -15,9 +15,9 @@ export const LETTERS: Record<string, LetterDef> = {
     id: 'abigail-1',
     title: 'Fragmento de memória · Marcos 1',
     author: 'Abigail',
-    to: 'Elias',
+    to: '{nome}',
     body: [
-      'Meu irmão,',
+      '{Meu irmão|Minha irmã},',
       'Se você está lendo isso, significa que finalmente encontrou o caminho.',
       'Eu sei que provavelmente disseram que estou morta. Sei que você cresceu sem entender por que precisei partir. Mas quero que saiba que nunca me esqueci de você.',
       'Existe algo muito maior acontecendo aqui.',

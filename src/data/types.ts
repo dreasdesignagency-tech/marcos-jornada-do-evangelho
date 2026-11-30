@@ -11,10 +11,18 @@ export interface Look {
   tunic: string;
   mantle: string;
   leather?: string;
-  beard?: boolean;
+  /** barba: true (antigo) = completa */
+  beard?: boolean | 'none' | 'short' | 'full';
   scale?: number;
   /** mulheres usam véu: o cabelo recebe a cor do véu */
   veil?: string;
+  // ---- personalização do protagonista (opcionais; ausente = aparência original) ----
+  body?: 'm' | 'f';
+  hairStyle?: 'messy' | 'classic' | 'side' | 'wavy' | 'curly' | 'fringe' | 'long' | 'ponytail';
+  outfit?: 'survivor' | 'traveler' | 'explorer' | 'adventurer' | 'pilgrim' | 'urban';
+  cloak?: 'none' | 'scarf' | 'short' | 'long';
+  glasses?: 'none' | 'round' | 'rect';
+  shoes?: 'boots' | 'travel' | 'shoes';
 }
 
 /** Uma fala. `ref` marca citação bíblica literal (com referência). */

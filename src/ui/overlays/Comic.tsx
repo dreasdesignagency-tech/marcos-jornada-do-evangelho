@@ -6,13 +6,13 @@ import { store, useStore, type ComicPanel } from '../../core/store';
 import { sfx } from '../../audio/audio';
 import { input } from '../../core/input';
 import { speaker } from '../common';
+import { heroText } from '../../core/hero';
 
 const PAPER = '#efe0bb';
 const INK = '#1a120c';
 
 function Panel({ p, shown, chapter, delay }: { p: ComicPanel; shown: boolean; chapter: number; delay: number }) {
-  const name = store.save?.player.name ?? 'Elias';
-  const fix = (t?: string) => (t ?? '').replace(/\{nome\}/g, name);
+  const fix = (t?: string) => heroText(t ?? '');
   const who = p.who ? speaker(p.who, chapter) : null;
   const sys = p.who === 'eden' || p.who === 'sistema';
   return (

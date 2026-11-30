@@ -36,6 +36,8 @@ No celular: joystick virtual e botões na tela (feito para jogar com o telefone 
 - `src/data/chapters/chXX.ts` — um arquivo de dados por capítulo (mapa, NPCs, falas, missões, desafio, pergaminhos, mensagem final, perguntas).
 - `src/data/items.ts` — itens; cada personagem entrega um item usado num capítulo seguinte (`npx tsx src/data/ledger.test.ts` confere a corrente).
 - `src/data/looks.ts` — aparências dos personagens (recolorização da skin de João Marcos).
+- `src/game/gfx/appearance.ts` — criador do protagonista: catálogo (corpo, 8 cabelos, 6 conjuntos, mantos, óculos, barba, calçados) e camadas modulares aplicadas sobre os 16 quadros base (valem para todas as direções e animações).
+- `src/core/hero.ts` — nome/gênero do protagonista nos textos da história: `{nome}` e `{masculino|feminino}` (padrão Elias / Elisa).
 - `src/game/` — motor: `scenes/WorldScene.ts` (mundo, missões, desafios, cenas, iluminação), `systems/Actor.ts`, `maps/` (mapa de referência + gerador de tilemaps), `gfx/` (recolorização e pixel art procedural).
 - `src/ui/` — menus, HUD, diálogos, Mensagem do Capítulo, minijogos, diário, ranking, certificado.
 - `src/core/` — estado, salvamento automático (LocalStorage), pontuação (PJ), níveis e conquistas.

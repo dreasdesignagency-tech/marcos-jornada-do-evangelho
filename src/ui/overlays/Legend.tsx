@@ -3,6 +3,7 @@ import { legendStatus, hasFlag } from '../../core/story';
 import { LetterView } from './Letter';
 import { useStore } from '../../core/store';
 import { Bar } from '../common';
+import { heroInfo, heroText } from '../../core/hero';
 
 /** Missões especiais registradas (ocultas e lendárias). */
 export function SpecialMissions() {
@@ -69,7 +70,7 @@ export default function LegendContent() {
       )}
       {reading && <LetterView id={reading} replay onDone={() => setReading(null)} />}
       <p className="mt-3 text-xs opacity-75">
-        Inspiração: Mateus 24:14 e Marcos 13:10. Elias não é o salvador da humanidade nem controla o tempo da volta de Cristo — isso pertence à soberania de Deus. A missão é de fidelidade, serviço e testemunho.
+        Inspiração: Mateus 24:14 e Marcos 13:10. {heroInfo().name} não é {heroText('{o salvador|a salvadora}')} da humanidade nem controla o tempo da volta de Cristo — isso pertence à soberania de Deus. A missão é de fidelidade, serviço e testemunho.
       </p>
     </div>
   );

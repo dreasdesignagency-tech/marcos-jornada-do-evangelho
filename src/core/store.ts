@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Look, Line, ChallengeDef } from '../data/types';
 import { DEFAULT_LOOK } from '../data/looks';
+import { bindHero } from './hero';
 
 export interface ChapterProgress {
   steps: string[];
@@ -275,6 +276,7 @@ class Store {
 
 export const store = new Store();
 (window as any).__store = store;
+bindHero(() => store.save?.player); // {nome} / {masc|fem} nos textos da história
 
 export function useStore() {
   useSyncExternalStore(store.subscribe, store.getVersion);

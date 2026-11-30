@@ -1,6 +1,7 @@
 // Recolorização da skin de João Marcos (pixel art 32x48, 4x4 quadros).
 // A máscara separa as regiões: 1 cabelo, 2 pele, 3 túnica, 4 manto, 5 couro, 6 pergaminho.
 import type { Look } from '../../data/types';
+import { applyAppearance, withDefaults } from './appearance';
 
 export const FW = 32;
 export const FH = 48;
@@ -101,16 +102,23 @@ export function recolor(look: Look): HTMLCanvasElement {
   c.height = base.height;
   const g = c.getContext('2d')!;
   const out = g.createImageData(base.width, base.height);
+  const app = withDefaults(look);
+  const leather = look.leather ?? (look.outfit ? app.outfit.leather : undefined);
   const targets: Record<number, [number, number, number] | null> = {
     1: hex(look.veil ?? look.hair),
     2: hex(look.skin),
     3: hex(look.tunic),
     4: hex(look.mantle),
-    5: look.leather ? hex(look.leather) : null,
+    5: leather ? hex(leather) : null,
     6: null,
   };
   const hairT = hex(look.hair);
+  const beard = app.beard;
+  const legacyBeard = look.beard === true;
+  const pants = look.outfit && app.outfit.id !== 'pilgrim' && app.outfit.pants ? hex(app.outfit.pants) : null;
+  const boot = app.shoes === 'travel' ? hex('#4a2e1c') : app.shoes === 'shoes' ? hex('#2a2a2e') : null;
   const W = base.width;
+  const lab = new Uint8Array(base.width * base.height); // regiões finais (camadas usam)
   for (let i = 0; i < base.data.length; i += 4) {
     const r = base.data[i], gg = base.data[i + 1], b = base.data[i + 2], a = base.data[i + 3];
     out.data[i + 3] = a < 128 ? 0 : 255;
@@ -120,24 +128,43 @@ export function recolor(look: Look): HTMLCanvasElement {
     const x = p % W, y = Math.floor(p / W);
     const fy = y % FH, row = Math.floor(y / FH);
     let t = targets[L];
+    let refL = L; // região usada como referência de luminância
     // barba: pele na parte de baixo do rosto (vistas de frente e de lado)
-    if (look.beard && L === 2 && row < 3 && fy >= 17 && fy <= 21) {
+    // (rosto: linhas 17–25, olhos ~20–21; pixels escuros = olhos/boca/contorno ficam intactos)
+    // NPCs e saves antigos (beard: true) mantêm exatamente a barba antiga
+    if (legacyBeard && L === 2 && row < 3 && fy >= 17 && fy <= 21) {
+      const fx = x % FW;
+      if (row === 0 || (row === 1 ? fx >= 9 : fx <= 22)) { t = hairT; L = 1; refL = 1; }
+    } else if (!legacyBeard && beard !== 'none' && L === 2 && row < 3 && fy >= (beard === 'full' ? 22 : 24) && fy <= 26 && lum(r, gg, b) > 70) {
       const fx = x % FW;
       const sideOk = row === 0 || (row === 1 ? fx >= 9 : fx <= 22);
-      if (sideOk) {
+      // barba curta: só no queixo, salpicada (por fazer)
+      if (sideOk && (beard === 'full' || (fx + fy) % 2 === 0)) {
         t = hairT;
         L = 1;
+        refL = 2; // luminância relativa à pele (senão a barba fica clara/alaranjada)
       }
     }
+    // manto: sem manto / manto curto → a parte some e vira roupa
+    if (L === 4 && (app.cloak === 'none' || (app.cloak === 'short' && fy > 33))) { t = targets[3]; L = 3; refL = 4; }
+    // calça do conjunto (linhas das pernas)
+    if (pants && L === 3 && fy >= 41) t = pants;
+    // calçados (pés e cano da bota)
+    if (boot && fy >= 43 && (L === 5 || L === 2)) { t = boot; L = 5; refL = 5; }
+    else if (boot && app.shoes === 'travel' && fy >= 41 && L === 3) { t = boot; L = 5; refL = 3; }
+    lab[p] = L;
     if (!t) {
       out.data[i] = r; out.data[i + 1] = gg; out.data[i + 2] = b;
       continue;
     }
-    const k = Math.pow(lum(r, gg, b) / (meanLum[L] || 128), 1.05);
+    let k = Math.pow(lum(r, gg, b) / (meanLum[refL] || 128), 1.05);
+    if (L === 1 && refL === 2) k *= 0.85; // barba um pouco mais escura que o cabelo
     out.data[i] = Math.min(255, t[0] * k);
     out.data[i + 1] = Math.min(255, t[1] * k);
     out.data[i + 2] = Math.min(255, t[2] * k);
   }
+  // camadas de personalização (cabelo, óculos, roupa, manto longo, traços femininos)
+  applyAppearance(out.data, lab, W, look);
   g.putImageData(out, 0, 0);
   return c;
 }

@@ -6,6 +6,7 @@ import { store, useStore } from '../../core/store';
 import { breakdown, percent, totalBest } from '../../core/progression';
 import { resolveLook } from '../../data/looks';
 import { Portrait } from '../common';
+import { heroText } from '../../core/hero';
 
 const TABS = ['Capítulos', 'Pergaminhos', 'Personagens', 'Lugares', 'Itens', 'Conquistas', 'Pontuação'] as const;
 
@@ -124,7 +125,7 @@ export function ItemsList() {
             <span className="text-2xl">{it.icon}</span>
             <div className="text-sm leading-tight">
               <b className="title">{it.name}</b>
-              <div>{it.desc}</div>
+              <div>{heroText(it.desc)}</div>
               <div className="ref mt-0.5">{u.length ? `Útil em: ${u.map((n) => 'Marcos ' + n).join(', ')}` : 'Lembrança da jornada'}{done ? ' · já usado' : ''}</div>
             </div>
           </div>

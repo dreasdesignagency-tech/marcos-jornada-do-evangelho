@@ -74,7 +74,7 @@ const ch: ChapterDef = {
     npc('porteiro', 'Porteiro', 'agente', [20, 24], { face: 'down', role: 'Segurança clandestina', lines: [say('porteiro', 'Sem nomes aqui dentro. Sem rostos lá fora.')] }),
     npc('rute', 'Rute', 'operadora', [17, 20], {
       role: 'Operadora da resistência',
-      lines: [say('rute', 'Bem-vindo à A-17. Se as luzes ficarem vermelhas, não corra: siga a faixa verde no chão.')],
+      lines: [say('rute', '{Bem-vindo|Bem-vinda} à A-17. Se as luzes ficarem vermelhas, não corra: siga a faixa verde no chão.')],
     }),
     npc('noe', 'Noé', 'noe', [20, 14], { face: 'down', role: 'Engenheiro, ex-Sistema, operador da arena' }),
     npc('espera1', 'Usuária encapuzada', 'refugiada', [9, 18], {
@@ -99,7 +99,7 @@ const ch: ChapterDef = {
         say('noe', 'Talvez você encontre aqui algo que faça valer a pena voltar.'),
         say('noe', 'Meu nome é Noé. Eu construía sistemas de vigilância para o governo. Hoje eu construo uma arca de outro tipo.'),
         say('noe', 'A máquina se chama REFÚGIO. Ela recria os acontecimentos das Escrituras numa realidade virtual compartilhada. Tão real que você vai sentir a areia nos pés.'),
-        say('noe', 'E você não estará sozinho: pessoas do mundo inteiro estão conectadas agora, escondidas como você.'),
+        say('noe', 'E você não estará {sozinho|sozinha}: pessoas do mundo inteiro estão conectadas agora, escondidas como você.'),
         say('marcos', 'Pingente com pomba… o senhor já viu um desses?'),
         narr('Noé olha para o pingente por um segundo longo demais.'),
         say('noe', 'Vamos primeiro te conectar. Algumas respostas só fazem sentido no tempo certo.'),
@@ -125,14 +125,14 @@ const ch: ChapterDef = {
       id: 'objeto', title: 'Registrar um objeto pessoal', hint: 'O scanner fica no console central.', kind: 'use', at: [20, 12], label: 'Registrar um objeto pessoal',
       lines: [
         say('noe', 'A rede precisa de um objeto pessoal para ancorar a sua mente. Algo que só você carregaria.'),
-        narr('Elias coloca a fotografia de Abigail no scanner. Um feixe azul percorre a imagem.'),
+        narr('{nome} coloca a fotografia de Abigail no scanner. Um feixe azul percorre a imagem.'),
         { who: 'sistema', text: 'OBJETO 01 REGISTRADO · fotografia · vínculo afetivo: ALTO.' },
       ],
     },
     {
       id: 'pingente', title: 'Registrar o pingente de Abigail', hint: 'Coloque o pingente no scanner.', kind: 'use', at: [20, 12], label: 'Registrar o pingente',
       lines: [
-        narr('Elias hesita. Depois tira o pingente do pescoço pela primeira vez em doze anos.'),
+        narr('{nome} hesita. Depois tira o pingente do pescoço pela primeira vez em doze anos.'),
         { who: 'sistema', text: 'OBJETO 02 REGISTRADO · pingente metálico · gravação: pomba.' },
         { who: 'sistema', text: '…IDENTIFICADOR SECUNDÁRIO ENCONTRADO NOS ARQUIVOS DA REDE…' },
         { who: 'sistema', text: 'ACESSO RESTRITO.' },
@@ -152,7 +152,7 @@ const ch: ChapterDef = {
     {
       id: 'conexao', title: 'Iniciar a conexão neural', hint: 'Conectando…', kind: 'scene',
       scene: [
-        S('noe', 'Iniciando conexão. Boa jornada, Elias.'),
+        S('noe', 'Iniciando conexão. Boa jornada, {nome}.'),
         N('A tampa de vidro se fecha. O zumbido dos servidores aumenta. A chuva lá fora parece cada vez mais distante…'),
       ],
     },

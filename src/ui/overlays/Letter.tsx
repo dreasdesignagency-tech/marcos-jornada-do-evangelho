@@ -6,10 +6,11 @@ import { addFragment, addLetter, hasFlag, setFlag } from '../../core/story';
 import { giveItem } from '../../core/progression';
 import { goChapter } from '../screens/Title';
 import { Motes } from '../common';
+import { heroDeep } from '../../core/hero';
 
 /** Abre a carta da Abigail (também usada pelo Diário para reler, com `replay`). */
 export function LetterView({ id, onDone, replay = false }: { id: string; onDone: () => void; replay?: boolean }) {
-  const l = LETTERS[id];
+  const l = heroDeep(LETTERS[id]); // {nome} / {irmão|irmã}
   const [shown, setShown] = useState(replay ? l.body.length + 1 : 0); // parágrafos visíveis
   const [after, setAfter] = useState(replay ? l.after.length : 0);
   const readingDone = shown > l.body.length;

@@ -4,6 +4,7 @@ import { portraitCached } from '../game/gfx/recolor';
 import { getChapter } from '../data/chapters';
 import { LOOKS, resolveLook } from '../data/looks';
 import { store } from '../core/store';
+import { heroInfo } from '../core/hero';
 import { sfx } from '../audio/audio';
 
 export function Portrait({ look, size = 64, id = 'p', className = '' }: { look: Look; size?: number; id?: string; className?: string }) {
@@ -22,7 +23,7 @@ export function Portrait({ look, size = 64, id = 'p', className = '' }: { look: 
 /** Quem está falando: nome e aparência. */
 export function speaker(who: string | undefined, chapter: number): { name: string; look: Look | null } {
   if (!who || who === 'narrador') return { name: 'Narrador', look: null };
-  if (who === 'marcos') return { name: store.save?.player.name ?? 'Elias', look: store.save?.player.look ?? null };
+  if (who === 'marcos') return { name: heroInfo().name, look: store.save?.player.look ?? null };
   if (who === 'sistema') return { name: 'REFÚGIO · Sistema', look: null };
   if (who === 'eden') return { name: 'ÉDEN', look: null };
   if (who === 'porteiro') return { name: 'Porteiro', look: LOOKS.agente };

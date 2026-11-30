@@ -58,13 +58,13 @@ const ch: ChapterDef = {
     { id: 'colina', name: 'A colina da árvore', at: [35, 10], r: 5 },
   ],
   npcs: [
-    npc('abigail', 'Abigail', 'abigailJovem', [27, 24], { face: 'left', role: 'Irmã mais velha de Elias' }),
+    npc('abigail', 'Abigail', 'abigailJovem', [27, 24], { face: 'left', role: 'Irmã mais velha de {nome}' }),
     npc('sara', 'Sara', 'sara', [7, 16], {
-      role: 'Mãe de Elias e Abigail',
-      lines: [say('sara', 'Elias, procure sua irmã antes que o sol se ponha. E não deixe ela te convencer a subir na árvore de novo!')],
+      role: 'Mãe de {nome} e Abigail',
+      lines: [say('sara', '{nome}, procure sua irmã antes que o sol se ponha. E não deixe ela te convencer a subir na árvore de novo!')],
     }),
     npc('samuel', 'Samuel', 'samuel', [14, 16], {
-      role: 'Pai de Elias e Abigail',
+      role: 'Pai de {nome} e Abigail',
       lines: [say('samuel', 'Sua irmã anda falando de viajar, de levar esperança para gente que perdeu tudo… Eu só queria que este mundo continuasse simples como este quintal.')],
     }),
   ],
@@ -108,7 +108,7 @@ const ch: ChapterDef = {
         say('abigail', 'Eu preciso ir. Existem pessoas que ainda precisam ouvir sobre Jesus.'),
         say('marcos', 'Mas você vai voltar, não vai?'),
         say('abigail', 'Eu espero que sim. Mas, se algum dia você não conseguir mais me encontrar, nunca deixe de procurar a verdade.'),
-        narr('Ela tira do pescoço um pequeno pingente de metal, com uma pomba gravada, e o coloca na mão de Elias.'),
+        narr('Ela tira do pescoço um pequeno pingente de metal, com uma pomba gravada, e o coloca na mão de {nome}.'),
       ],
       gives: 'pingente',
       scene: [

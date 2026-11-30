@@ -13,7 +13,7 @@ const ch: ChapterDef = {
       { at: [14, 4], label: 'Examinar a prateleira', lines: [narr('Latas sem rótulo, um rádio sem pilhas, remédios vencidos há anos. Tudo contado, tudo dividido.')] },
       { at: [20, 4], label: 'Ouvir o rádio', lines: [
         { who: 'eden', text: '…cidadão, a ordem é segurança. Denuncie reuniões não autorizadas. A fé é um risco à harmonia coletiva. ÉDEN vê. ÉDEN protege…' },
-        say('samuel', 'Desliga isso, filho. Já basta a chuva.'),
+        say('samuel', 'Desliga isso, {filho|filha}. Já basta a chuva.'),
       ] },
       { at: [21, 16], label: 'Mover o armário', lines: [
         narr('Atrás do armário, alguém riscou na parede uma pequena cruz e uma frase: "A luz resplandece nas trevas."'),
@@ -24,7 +24,7 @@ const ch: ChapterDef = {
   title: '12 anos depois',
   ref: 'Setor Refúgio · Grande Tribulação',
   setting: 'Abrigo da família',
-  intro: 'O mundo como conhecemos acabou. Cidades caíram, a fé foi proibida e um Sistema governa pela vigilância. A família de Elias sobrevive num abrigo improvisado no Distrito Externo.',
+  intro: 'O mundo como conhecemos acabou. Cidades caíram, a fé foi proibida e um Sistema governa pela vigilância. A família de {nome} sobrevive num abrigo improvisado no Distrito Externo.',
   map: {
     kind: 'proc', w: 30, h: 22, base: 'cwall', ambience: 'shelter', seed: 102,
     features: [
@@ -58,18 +58,18 @@ const ch: ChapterDef = {
   spawn: [5, 8],
   music: 'dystopia',
   zones: [
-    { id: 'quarto', name: 'Quarto de Elias', at: [6, 7], r: 3 },
+    { id: 'quarto', name: 'Quarto de {nome}', at: [6, 7], r: 3 },
     { id: 'sala', name: 'Sala comum', at: [18, 8], r: 4 },
     { id: 'deposito', name: 'Depósito', at: [17, 16], r: 3 },
   ],
   npcs: [
     npc('sara', 'Sara', 'sara', [16, 9], {
-      face: 'down', role: 'Mãe de Elias. Ainda ora pela filha.', gives: 'racao',
-      lines: [say('sara', 'Leve esta ração, filho. Se encontrar alguém com mais fome do que você… você sabe o que fazer.')],
+      face: 'down', role: 'Mãe de {nome}. Ainda ora pela filha.', gives: 'racao',
+      lines: [say('sara', 'Leve esta ração, {filho|filha}. Se encontrar alguém com mais fome do que você… você sabe o que fazer.')],
     }),
     npc('samuel', 'Samuel', 'samuel', [21, 10], {
-      face: 'left', role: 'Pai de Elias. Protetor, marcado pela perda.',
-      lines: [say('samuel', 'Fique longe dos postos de controle. Os drones não piscam, Elias.')],
+      face: 'left', role: 'Pai de {nome}. Protetor, marcado pela perda.',
+      lines: [say('samuel', 'Fique longe dos postos de controle. Os drones não piscam, {nome}.')],
     }),
   ],
   steps: [
@@ -98,11 +98,11 @@ const ch: ChapterDef = {
     {
       id: 'mae', title: 'Conversar com a mãe', hint: 'Sara está na sala comum.', kind: 'talk', npc: 'sara',
       lines: [
-        say('sara', 'Bom dia, meu filho. Dormiu alguma coisa?'),
+        say('sara', 'Bom dia, {meu filho|minha filha}. Dormiu alguma coisa?'),
         say('marcos', 'Sonhei com a Abigail.'),
         say('sara', 'Eu também sonho. Todas as noites eu entrego sua irmã nas mãos de Deus… e todas as manhãs eu a entrego de novo.'),
         say('marcos', 'Mãe… e se ela não voltar?'),
-        say('sara', 'Então eu continuo orando. Esperança não é certeza do que vai acontecer, Elias. É certeza de Quem segura o que vai acontecer.'),
+        say('sara', 'Então eu continuo orando. Esperança não é certeza do que vai acontecer, {nome}. É certeza de Quem segura o que vai acontecer.'),
       ],
     },
     {
@@ -110,19 +110,19 @@ const ch: ChapterDef = {
       lines: [
         say('samuel', 'Esse gerador não dura mais uma semana. Como tudo aqui.'),
         say('marcos', 'Pai, o senhor acha que a Abigail…'),
-        say('samuel', 'Não. Não começa. Sua irmã foi embora atrás de uma missão e o Sistema engole gente assim. Ela morreu, filho. Aceitar isso é o que nos mantém vivos.'),
+        say('samuel', 'Não. Não começa. Sua irmã foi embora atrás de uma missão e o Sistema engole gente assim. Ela morreu, {filho|filha}. Aceitar isso é o que nos mantém vivos.'),
         say('samuel', 'Eu já perdi uma filha. Não vou perder você para os mesmos fantasmas.'),
         narr('Samuel volta ao gerador. As mãos dele tremem.'),
       ],
     },
     {
       id: 'mochila', title: 'Pegar a mochila', hint: 'A mochila está no chão do seu quarto.', kind: 'use', at: [5, 10], label: 'Pegar a mochila', gives: 'mochila', take: true,
-      lines: [narr('Elias coloca a mochila nas costas: lanterna, faca enferrujada, um cantil e o mapa do distrito riscado a lápis.')],
+      lines: [narr('{nome} coloca a mochila nas costas: lanterna, faca enferrujada, um cantil e o mapa do distrito riscado a lápis.')],
     },
     {
       id: 'pingente', title: 'Examinar o pingente', hint: 'O pingente de Abigail.', kind: 'scene',
       scene: [
-        N('O pingente de metal, com a pomba gravada, ainda está no pescoço de Elias. Doze anos e ele nunca o tirou.'),
+        N('O pingente de metal, com a pomba gravada, ainda está no pescoço de {nome}. Doze anos e {ele|ela} nunca o tirou.'),
         S('marcos', '"Se algum dia você não conseguir mais me encontrar, nunca deixe de procurar a verdade."'),
         S('marcos', 'E se existir mesmo alguma coisa além desta realidade, Abi? Eu queria acreditar como você.'),
       ],
@@ -130,8 +130,8 @@ const ch: ChapterDef = {
     {
       id: 'sair', title: 'Buscar suprimentos na comunidade', hint: 'Saia pelo corredor à direita, em direção ao distrito.', kind: 'reach', at: [27, 9], r: 1.6,
       lines: [
-        say('sara', 'Elias! Volte antes do toque de recolher. E… fique com Deus.'),
-        narr('Elias sobe a escada de metal. Lá fora, o Setor Refúgio espera, encharcado de chuva e neon.'),
+        say('sara', '{nome}! Volte antes do toque de recolher. E… fique com Deus.'),
+        narr('{nome} sobe a escada de metal. Lá fora, o Setor Refúgio espera, encharcado de chuva e neon.'),
       ],
     },
   ],

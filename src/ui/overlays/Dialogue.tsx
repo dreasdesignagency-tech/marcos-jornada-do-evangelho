@@ -3,6 +3,7 @@ import { store, useStore } from '../../core/store';
 import { sfx } from '../../audio/audio';
 import { input } from '../../core/input';
 import { Portrait, speaker } from '../common';
+import { heroText } from '../../core/hero';
 
 export default function Dialogue() {
   const s = useStore();
@@ -11,8 +12,7 @@ export default function Dialogue() {
   const [shown, setShown] = useState(0);
   const [reply, setReply] = useState<{ text: string; ok: boolean } | null>(null);
   const timer = useRef<number>(0);
-  const name = store.save?.player.name ?? 'Elias';
-  const full = (reply ? reply.text : line?.text ?? '').replace(/\{nome\}/g, name);
+  const full = heroText(reply ? reply.text : line?.text ?? '');
 
   useEffect(() => {
     setShown(0);

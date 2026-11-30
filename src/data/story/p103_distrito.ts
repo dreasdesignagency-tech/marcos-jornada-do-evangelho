@@ -127,13 +127,13 @@ const ch: ChapterDef = {
   npcs: [
     npc('tome', 'Tomé', 'idosoReal', [10, 56], {
       role: 'Líder do acampamento de refugiados',
-      lines: [say('tome', 'Aqui ninguém pergunta o nome de ninguém, rapaz. Nome é coisa que o Sistema usa para encontrar a gente.')],
+      lines: [say('tome', 'Aqui ninguém pergunta o nome de ninguém, {rapaz|moça}. Nome é coisa que o Sistema usa para encontrar a gente.')],
     }),
     npc('mirela', 'Mirela', 'refugiada', [5, 59], {
       role: 'Mãe refugiada',
       lines: [say('mirela', 'Meu filho não come há dois dias. Eu daria qualquer coisa por uma lata de ração.')],
     }),
-    npc('davi', 'Davi', 'criancaReal', [7, 60], { role: 'Filho de Mirela', lines: [say('davi', 'Moço… é verdade que antigamente o céu era azul?')] }),
+    npc('davi', 'Davi', 'criancaReal', [7, 60], { role: 'Filho de Mirela', lines: [say('davi', '{Moço|Moça}… é verdade que antigamente o céu era azul?')] }),
     npc('jonas', 'Jonas', 'refugiado', [16, 56], {
       role: 'Procura a esposa desaparecida',
       lines: [
@@ -157,7 +157,7 @@ const ch: ChapterDef = {
     }),
     npc('corvo', 'Corvo', 'contrabandista', [10, 23], {
       role: 'Intermediário do mercado clandestino',
-      lines: [say('corvo', 'Tudo tem preço no mercado, garoto. Até a esperança. Principalmente a esperança.')],
+      lines: [say('corvo', 'Tudo tem preço no mercado, {garoto|garota}. Até a esperança. Principalmente a esperança.')],
     }),
     npc('lia', 'Lia', 'refugiada', [31, 27], {
       role: 'Vigia da resistência',
@@ -166,7 +166,7 @@ const ch: ChapterDef = {
     npc('velha', 'Dona Ester', 'idosa', [23, 39], {
       role: 'Ora escondida na igreja em ruínas',
       lines: [
-        say('velha', 'Eles derrubaram as paredes, meu filho. Mas não conseguiram derrubar o que estava escrito no coração.'),
+        say('velha', 'Eles derrubaram as paredes, {meu filho|minha filha}. Mas não conseguiram derrubar o que estava escrito no coração.'),
         { who: 'velha', text: 'O Senhor é a minha luz e a minha salvação; a quem temerei?', ref: 'Salmos 27:1' },
       ],
     }),
@@ -188,7 +188,7 @@ const ch: ChapterDef = {
     {
       id: 'refugiados', title: 'Conversar com refugiados', hint: 'Tomé, o líder do acampamento, está perto do fogo.', kind: 'talk', npc: 'tome',
       lines: [
-        say('tome', 'Você é o filho do Samuel, não é? Tem os olhos da sua irmã.'),
+        say('tome', 'Você é {o filho|a filha} do Samuel, não é? Tem os olhos da sua irmã.'),
         say('marcos', 'O senhor conheceu a Abigail?'),
         say('tome', 'Todo mundo aqui ouviu falar dela. A moça que falava de Jesus em voz alta quando ninguém mais tinha coragem.'),
         say('tome', 'Ouça: dizem que existe uma instalação escondida, uma "arena". As pessoas entram numa máquina proibida e… escapam. Encontram outros. Leem o que foi proibido.'),
@@ -223,7 +223,7 @@ const ch: ChapterDef = {
       gives: 'credencial',
       scene: [
         S('baruque', 'Bateria, placa, antena e um sensor de drone. Perfeito.'),
-        N('Faíscas. O cheiro de solda se mistura ao da chuva. Minutos depois, um cartão gasto com um peixe gravado está nas mãos de Elias.'),
+        N('Faíscas. O cheiro de solda se mistura ao da chuva. Minutos depois, um cartão gasto com um peixe gravado está nas mãos de {nome}.'),
         S('baruque', 'Credencial A-17. O Corvo já gravou o código. Não perca isso, e não deixe nenhum drone ver.'),
       ],
     },
@@ -241,7 +241,7 @@ const ch: ChapterDef = {
     },
     {
       id: 'passagem', title: 'Encontrar a passagem subterrânea', hint: 'A tampa de metal no alto do beco, onde o peixe aponta.', kind: 'use', at: [35, 33], label: 'Abrir a passagem subterrânea',
-      lines: [narr('A tampa está solta. Embaixo dela, alguém pintou um pequeno peixe verde. Elias desce pela escada enferrujada.')],
+      lines: [narr('A tampa está solta. Embaixo dela, alguém pintou um pequeno peixe verde. {nome} desce pela escada enferrujada.')],
     },
     {
       id: 'entrar', title: 'Entrar na arena', hint: 'Siga pelos túneis.', kind: 'scene',
@@ -249,7 +249,7 @@ const ch: ChapterDef = {
         N('Túneis do antigo metrô. Água até os tornozelos, cabos pendurados e, ao longe, um zumbido elétrico.'),
         N('Uma porta reforçada. Uma luz verde sobre a fechadura e uma voz por trás dela.'),
         { t: 'say', who: 'porteiro', text: 'Credencial.' },
-        N('Elias encosta o cartão. A luz pisca. A porta se abre.'),
+        N('{nome} encosta o cartão. A luz pisca. A porta se abre.'),
       ],
     },
   ],
@@ -258,8 +258,8 @@ const ch: ChapterDef = {
       id: 'fome', title: 'Fome no acampamento', hint: 'Mirela precisa de comida para o filho.', giver: 'mirela', needs: 'racao', needsFrom: 'o abrigo (sua mãe)',
       ask: [say('mirela', 'Por favor… se tiver qualquer coisa de comer.')],
       thanks: [
-        say('mirela', 'Deus te pague, menino. Faz tanto tempo que ninguém divide nada aqui.'),
-        say('davi', 'Obrigado, moço! Toma, é água limpa. Minha mãe filtrou três vezes.'),
+        say('mirela', 'Deus te pague, {menino|menina}. Faz tanto tempo que ninguém divide nada aqui.'),
+        say('davi', 'Obrigado, {moço|moça}! Toma, é água limpa. Minha mãe filtrou três vezes.'),
       ],
       reward: 'agua_filtrada',
     },
