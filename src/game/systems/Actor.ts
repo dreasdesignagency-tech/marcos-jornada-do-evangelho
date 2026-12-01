@@ -117,12 +117,17 @@ function hiResSheet(sheet: HTMLCanvasElement): HTMLCanvasElement {
   return out;
 }
 
-export function ensureCharTexture(scene: Phaser.Scene, look: Look) {
-  const key = lookKey(look) + '_hd';
+/** `hd`: protagonista em alta resolução (os demais usam a folha original, mais leve). */
+export function ensureCharTexture(scene: Phaser.Scene, look: Look, hd = false) {
+  const key = lookKey(look) + (hd ? '_hd' : '');
   if (!scene.textures.exists(key)) {
-    const canvas = hiResSheet(buildCharSheet(recolor(look)));
-    const tex = scene.textures.addCanvas(key, canvas)!;
-    for (let i = 0; i < VARIANTS * 32; i++) tex.add(i, 0, (i % SHEET_COLS) * 32 * CR, Math.floor(i / SHEET_COLS) * 48 * CR, 32 * CR, 48 * CR);
+    if (hd) {
+      const tex = scene.textures.addCanvas(key, hiResSheet(buildCharSheet(recolor(look))))!;
+      for (let i = 0; i < VARIANTS * 32; i++) tex.add(i, 0, (i % SHEET_COLS) * 32 * CR, Math.floor(i / SHEET_COLS) * 48 * CR, 32 * CR, 48 * CR);
+    } else {
+      const tex = scene.textures.addCanvas(key, buildCharSheet(recolor(look)))!;
+      for (let i = 0; i < VARIANTS * 32; i++) tex.add(i, 0, (i % 4) * 32, Math.floor(i / 4) * 48, 32, 48);
+    }
   }
   return key;
 }
@@ -166,6 +171,8 @@ export class Actor {
   name: string;
   look: Look;
   key: string;
+  /** resolução da folha do personagem (CR no protagonista, 1 nos demais) */
+  cr = 1;
   sprite: Phaser.Physics.Arcade.Sprite;
   shadow: Phaser.GameObjects.Ellipse;
   label?: Phaser.GameObjects.Text;
@@ -235,17 +242,18 @@ export class Actor {
     this.id = id;
     this.name = name;
     this.look = look;
-    this.key = ensureCharTexture(scene, look);
+    this.cr = isPlayer ? CR : 1;
+    this.key = ensureCharTexture(scene, look, isPlayer);
     ensurePuffTexture(scene);
     this.baseScale = look.scale ?? 1;
     this.home = { x, y };
     this.shadow = scene.add.ellipse(x, y, 20 * this.baseScale, 7 * this.baseScale, 0x1e140a, 0.3);
     this.sprite = scene.physics.add.sprite(x, y, this.key, 0);
     this.sprite.setOrigin(0.5, 1); // âncora fixa no centro dos pés (nunca recentraliza por conteúdo)
-    this.sprite.setScale(this.baseScale / CR);
+    this.sprite.setScale(this.baseScale / this.cr);
     const body = this.sprite.body as Phaser.Physics.Arcade.Body;
-    body.setSize(14 * CR, 8 * CR);
-    body.setOffset(9 * CR, 39 * CR);
+    body.setSize(14 * this.cr, 8 * this.cr);
+    body.setOffset(9 * this.cr, 39 * this.cr);
     if (!isPlayer) {
       body.setImmovable(true);
       body.pushable = false;
@@ -729,15 +737,15 @@ export class Actor {
     this.applyFrame();
 
     // escala SEMPRE fixa: nenhuma deformação do corpo
-    const sc = this.baseScale / CR;
+    const sc = this.baseScale / this.cr;
     if (!this.scene.tweens.isTweening(this.sprite) && (this.sprite.scaleX !== sc || this.sprite.scaleY !== sc)) this.sprite.setScale(sc);
 
     // altura do desenho: pulo + suspensão da corrida (desloca, não deforma)
     const bob = running ? MOTION.runBobPx * Math.abs(Math.sin(this.phase * Math.PI)) : 0;
     const lift = this.z + this.ground + bob;
     const hh = lift / (this.sprite.scaleY || 1);
-    this.sprite.setDisplayOrigin(16 * CR, 48 * CR + hh);
-    (this.sprite.body as Phaser.Physics.Arcade.Body).setOffset(9 * CR, 39 * CR + hh);
+    this.sprite.setDisplayOrigin(16 * this.cr, 48 * this.cr + hh);
+    (this.sprite.body as Phaser.Physics.Arcade.Body).setOffset(9 * this.cr, 39 * this.cr + hh);
 
     // inclinação discreta só de lado ao correr (provisória até existir pose de corrida)
     const side = this.dir8 === 'right' ? 1 : this.dir8 === 'left' ? -1 : 0;

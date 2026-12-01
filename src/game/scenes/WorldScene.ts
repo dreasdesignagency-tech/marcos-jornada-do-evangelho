@@ -257,6 +257,8 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.loading3d = false;
+    // figuras de personagem em alta resolução são grandes: cada mapa recria só as que usa
+    for (const k of this.textures.getTextureKeys()) if (k.startsWith('char_')) this.textures.remove(k);
     this.makeTextures();
     this.walls = this.physics.add.staticGroup();
     this.lowWalls = this.physics.add.staticGroup();
