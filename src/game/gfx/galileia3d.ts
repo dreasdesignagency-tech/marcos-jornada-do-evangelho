@@ -935,6 +935,8 @@ export interface LightOpts {
   /** direção do sol (a partir do centro) */
   dir?: [number, number, number];
   shadowBias?: number;
+  /** chão transparente: só a sombra aparece (cenário 3D por cima do mapa 2D) */
+  shadowOnly?: boolean;
 }
 export async function renderScene(W: number, H: number, groundCanvas: HTMLCanvasElement, extras: THREE.Object3D[], light?: LightOpts) {
   const RS = G3_RS;
@@ -970,7 +972,7 @@ export async function renderScene(W: number, H: number, groundCanvas: HTMLCanvas
   gtex.colorSpace = THREE.SRGBColorSpace;
   gtex.magFilter = THREE.NearestFilter;
   gtex.minFilter = THREE.LinearFilter;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H * S), new THREE.MeshLambertMaterial({ map: gtex }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H * S), light?.shadowOnly ? new THREE.ShadowMaterial({ opacity: 0.45, color: 0x0a0612 }) : new THREE.MeshLambertMaterial({ map: gtex }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.copy(ctr);
   ground.receiveShadow = true;
@@ -1083,8 +1085,10 @@ export interface Proc3D {
   rows: number;
   /** índices de built.objects que viraram modelo 3D (o resto continua 2D) */
   handled: number[];
-  /** brilhos aditivos (luzes neon, lâmpadas) em px do mapa */
-  glows?: { x: number; y: number; color: number; r: number }[];
+  /** brilhos aditivos (luzes neon, lâmpadas) em px do mapa; fire = fogo com partículas */
+  glows?: { x: number; y: number; color: number; r: number; fire?: boolean }[];
+  /** só alguns objetos em 3D: o mapa 2D continua visível por baixo */
+  hybrid?: boolean;
 }
 
 const TILE_RGB: Record<string, number[]> = {

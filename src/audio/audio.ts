@@ -207,7 +207,7 @@ export function music(mood: MusicMood | null) {
   };
 }
 
-export type Sfx = 'blip' | 'item' | 'quest' | 'step' | 'scroll' | 'achievement' | 'error' | 'select' | 'open' | 'thunder' | 'chime' | 'pray' | 'splash' | 'glitch' | 'boot'
+export type Sfx = 'blip' | 'item' | 'quest' | 'step' | 'scroll' | 'achievement' | 'error' | 'select' | 'open' | 'thunder' | 'stomp' | 'chime' | 'pray' | 'splash' | 'glitch' | 'boot'
   | 'beep' | 'alarm' | 'caught' | 'page';
 
 export function sfx(name: Sfx) {
@@ -225,7 +225,7 @@ export function sfx(name: Sfx) {
     o.start(t + at);
     o.stop(t + at + d + 0.02);
   };
-  const noise = (d: number, g: number, freq = 800) => {
+  const noise = (d: number, g: number, freq = 800, at = 0) => {
     const len = c.sampleRate * d;
     const b = c.createBuffer(1, len, c.sampleRate);
     const data = b.getChannelData(0);
@@ -238,7 +238,7 @@ export function sfx(name: Sfx) {
     const gg = c.createGain();
     gg.gain.value = g;
     s.connect(f).connect(gg).connect(sfxBus);
-    s.start(t);
+    s.start(t + at);
   };
   switch (name) {
     case 'blip': tone(660 + Math.random() * 60, 0.03, 'square', 0.025); break;
@@ -252,7 +252,8 @@ export function sfx(name: Sfx) {
     case 'achievement': [523, 784, 1046, 1318].forEach((f, i) => tone(f, 0.4, 'sine', 0.09, i * 0.1)); break;
     case 'error': tone(196, 0.18, 'square', 0.06); tone(147, 0.22, 'square', 0.05, 0.1); break;
     case 'step': noise(0.04, 0.05, 600); break;
-    case 'thunder': noise(1.8, 0.5, 220); break;
+    case 'thunder': noise(0.22, 0.55, 2600); noise(2.6, 0.6, 180, 0.12); noise(1.6, 0.35, 90, 0.5); break;
+    case 'stomp': noise(0.35, 0.4, 120); tone(48, 0.3, 'sine', 0.12); break;
     case 'splash': noise(0.4, 0.2, 1800); break;
     case 'chime': [1046, 1318, 1568].forEach((f, i) => tone(f, 0.8, 'sine', 0.05, i * 0.12)); break;
     case 'pray': [392, 494, 587].forEach((f) => tone(f, 1.6, 'sine', 0.035)); break;

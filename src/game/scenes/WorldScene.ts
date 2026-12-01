@@ -32,7 +32,7 @@ let gal3dP: Promise<Galileia3D> | null = null;
 // Capítulos 6 a 16 em 3D: guarda só o último mapa montado (memória do celular)
 let proc3d: { n: number; g: Proc3D; built: BuiltMap } | null = null;
 /** capítulos do mundo real montados em 3D (bunker) */
-const REAL3D = [102];
+const REAL3D = [102, 103];
 const G3_RS = 1.5, G3_W = 1536, G3_H = 1024;
 const TOUCH = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 import { buildMap, clearAround, type BuiltMap } from '../maps/builder';
@@ -239,7 +239,7 @@ export class WorldScene extends Phaser.Scene {
       const t = this.add.text(this.scale.width / 2, this.scale.height / 2, 'Montando o cenário em 3D…', { fontFamily: '"Press Start 2P", monospace', fontSize: '12px', color: '#f2e4c0' }).setOrigin(0.5).setScrollFactor(0);
       this.tweens.add({ targets: t, alpha: 0.4, yoyo: true, repeat: -1, duration: 600 });
       const built = this.prepareBuilt();
-      (REAL3D.includes(n) ? import('../gfx/real3d').then((m) => m.buildReal3D(built, n)) : import('../gfx/galileia3d').then((m) => m.buildProc3D(built, n))).then((g) => {
+      (REAL3D.includes(n) ? import('../gfx/real3d').then((m) => (n === 102 ? m.buildReal3D(built, n) : m.buildStreet3D(built, n))) : import('../gfx/galileia3d').then((m) => m.buildProc3D(built, n))).then((g) => {
         if (proc3d) {
           const old = `p3_${proc3d.n}`;
           if (this.textures.exists(old + '_bg')) this.textures.remove(old + '_bg');
@@ -674,14 +674,32 @@ export class WorldScene extends Phaser.Scene {
    * Coloca um mapa renderizado em 3D: fundo, modelos com profundidade, colisão pela silhueta
    * (células de 8 px do mapa) e brilhos animados na água. Devolve os sprites (na ordem de g.sprites).
    */
-  place3D(g: { bg: HTMLCanvasElement; sprites: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number; depth: number; kind: string }[]; blocked: Uint8Array; water: Uint8Array; cols: number; rows: number }, key: string, waterSound: boolean) {
+  /** fogo vivo (chamas, fagulhas e fumaça) num ponto do mundo */
+  burn(x: number, y: number) {
+    this.add.particles(x, y, 'dot', {
+      x: { min: -14, max: 14 }, y: { min: -4, max: 4 }, lifespan: { min: 380, max: 700 }, speedY: { min: -70, max: -36 }, speedX: { min: -10, max: 10 },
+      scale: { start: 3.2, end: 0.4 }, alpha: { start: 0.95, end: 0 }, tint: [0xffe060, 0xff9a2a, 0xff5a1a], frequency: 24, blendMode: 'ADD',
+    }).setDepth(y + 30);
+    this.add.particles(x, y - 30, 'dot', {
+      x: { min: -10, max: 10 }, lifespan: 2600, speedY: { min: -40, max: -22 }, speedX: { min: 4, max: 16 },
+      scale: { start: 2.5, end: 7 }, alpha: { start: 0.35, end: 0 }, tint: 0x2a2228, frequency: 110,
+    }).setDepth(9020);
+    this.add.particles(x, y - 10, 'dot', {
+      x: { min: -10, max: 10 }, lifespan: 1400, speedY: { min: -110, max: -50 }, speedX: { min: -30, max: 30 },
+      scale: { start: 0.9, end: 0 }, alpha: { start: 1, end: 0 }, tint: 0xffc04a, frequency: 160, blendMode: 'ADD',
+    }).setDepth(9021);
+    const l = this.add.image(x, y - 10, 'light').setBlendMode(Phaser.BlendModes.ADD).setTint(0xff7a2a).setAlpha(0.45).setScale(1.6).setDepth(9001);
+    this.tweens.add({ targets: l, alpha: { from: 0.3, to: 0.55 }, scale: { from: 1.4, to: 1.8 }, yoyo: true, repeat: -1, duration: 120, ease: 'Stepped' });
+  }
+
+  place3D(g: { bg: HTMLCanvasElement; sprites: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number; depth: number; kind: string }[]; blocked: Uint8Array; water: Uint8Array; cols: number; rows: number }, key: string, waterSound: boolean, bgDepth = -10000) {
     const sc = MS / G3_RS;
     const LIN = Phaser.Textures.FilterMode.LINEAR;
     if (!this.textures.exists(key + '_bg')) {
       this.textures.addCanvas(key + '_bg', g.bg)!.setFilter(LIN);
       g.sprites.forEach((sp, i) => this.textures.addCanvas(key + '_s' + i, sp.canvas)!.setFilter(LIN));
     }
-    this.add.image(0, 0, key + '_bg').setOrigin(0).setScale(sc).setDepth(-10000);
+    this.add.image(0, 0, key + '_bg').setOrigin(0).setScale(sc).setDepth(bgDepth);
     // modelos 3D: cada um com a sua profundidade (o jogador passa na frente ou atrás de verdade)
     const imgs = g.sprites.map((sp, i) => {
       const img = this.add.image((sp.x + sp.w / 2) * MS, (sp.y + sp.h) * MS, key + '_s' + i).setOrigin(0.5, 1).setScale(sc).setDepth(sp.depth * MS);
@@ -831,7 +849,7 @@ export class WorldScene extends Phaser.Scene {
     const ts = tm.addTilesetImage('tileset', 'tileset', T, T, 0, 0)!;
     this.layer = tm.createLayer(0, ts, 0, 0)!;
     this.layer.setScale(MS).setDepth(-9000);
-    if (!p3) this.interiorFog(built, map.base);
+    if (!p3 || p3.g.hybrid) this.interiorFog(built, map.base);
     const solid: number[] = [];
     for (const name of SOLID_TILES) {
       if (name === 'water' || name === 'deep') continue;
@@ -842,11 +860,12 @@ export class WorldScene extends Phaser.Scene {
     this.worldW = built.w * T * MS;
     this.worldH = built.h * T * MS;
     // cenário 3D: o tilemap fica invisível (só colisão) e os objetos viram modelos
-    const imgs3d = p3 ? this.place3D(p3.g, `p3_${this.def.n}`, false) : [];
-    if (p3) this.layer.setVisible(false);
+    const imgs3d = p3 ? this.place3D(p3.g, `p3_${this.def.n}`, false, p3.g.hybrid ? -8970 : -10000) : [];
+    if (p3 && !p3.g.hybrid) this.layer.setVisible(false);
     // brilho das luzes do cenário 3D (neon pisca de leve)
     if (p3?.g.glows) for (const gl of p3.g.glows) {
       const img = this.add.image(gl.x * MS, gl.y * MS, 'light').setBlendMode(Phaser.BlendModes.ADD).setTint(gl.color).setAlpha(0.32).setDepth(9000).setScale((gl.r * MS) / 128);
+      if (gl.fire) this.burn(gl.x * MS, (gl.y + 6) * MS);
       this.tweens.add({ targets: img, alpha: 0.2, yoyo: true, repeat: -1, duration: 900 + Math.random() * 1600, ease: 'Sine.inOut', delay: Math.random() * 1000 });
     }
     for (const [oi, o] of built.objects.entries()) {
@@ -2449,13 +2468,88 @@ export class WorldScene extends Phaser.Scene {
     };
     this.time.delayedCall(2500, flyover);
     this.time.addEvent({ delay: 16000, loop: true, callback: flyover });
-    // clarões de incêndios e relâmpagos distantes
-    this.time.addEvent({
-      delay: 7000, loop: true, callback: () => {
-        if (this.busy || Math.random() < 0.5) return;
-        this.cameras.main.flash(160, 120, 60, 140);
-        if (Math.random() < 0.4) sfx('thunder');
-      },
+    // tempestade: raios de verdade, clarão e trovão
+    const storm = () => {
+      if (!this.sys.isActive()) return;
+      if (!store.blocking) this.lightning();
+      this.time.delayedCall(5000 + Math.random() * 7000, storm);
+    };
+    this.time.delayedCall(2500, storm);
+    if (this.def.n === 103) this.spawnNephilim();
+  }
+
+  /** Um raio cai perto da câmera: risco com galhos, clarão na tela e trovão logo depois. */
+  lightning() {
+    const cam = this.cameras.main;
+    const v = cam.worldView;
+    const tx = v.x + v.width * (0.15 + Math.random() * 0.7), ty = v.y + v.height * (0.35 + Math.random() * 0.55);
+    const g = this.add.graphics().setDepth(9500).setBlendMode(Phaser.BlendModes.ADD);
+    const bolt = (x0: number, y0: number, x1: number, y1: number, w: number, depth: number) => {
+      const pts: [number, number][] = [[x0, y0]];
+      const n = 12;
+      for (let i = 1; i < n; i++) {
+        const t = i / n;
+        pts.push([x0 + (x1 - x0) * t + (Math.random() - 0.5) * 34 * (1 - t * 0.5), y0 + (y1 - y0) * t]);
+      }
+      pts.push([x1, y1]);
+      for (const [col, ww, a] of [[0x7a8aff, w * 4, 0.25], [0xb8c8ff, w * 2, 0.6], [0xffffff, w, 1]] as const) {
+        g.lineStyle(ww, col, a);
+        g.beginPath();
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (const p of pts) g.lineTo(p[0], p[1]);
+        g.strokePath();
+      }
+      if (depth < 2) for (let k = 0; k < 2; k++) {
+        const p = pts[3 + Math.floor(Math.random() * 6)];
+        bolt(p[0], p[1], p[0] + (Math.random() - 0.5) * 120, p[1] + 40 + Math.random() * 80, w * 0.5, depth + 1);
+      }
+    };
+    bolt(tx + (Math.random() - 0.5) * 80, v.y - 20, tx, ty, 2.4, 0);
+    const glow = this.add.image(tx, ty, 'light').setBlendMode(Phaser.BlendModes.ADD).setTint(0xc8d8ff).setScale(3).setAlpha(0.8).setDepth(9499);
+    cam.flash(220, 200, 210, 255);
+    this.tweens.add({ targets: [g, glow], alpha: { from: 1, to: 0 }, duration: 90, yoyo: true, repeat: 1, onComplete: () => {
+      this.tweens.add({ targets: [g, glow], alpha: 0, duration: 260, onComplete: () => { g.destroy(); glow.destroy(); } });
+    } });
+    // trovão: quanto mais longe do jogador, mais atrasado
+    const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, tx, ty);
+    this.time.delayedCall(150 + d * 1.4, () => {
+      sfx('thunder');
+      cam.shake(350, 0.003);
+    });
+  }
+
+  /** Os nefilins voltaram: gigantes andando devagar pelo distrito (o chão treme a cada passo). */
+  spawnNephilim() {
+    const routes: [number, number][][] = [
+      [[4, 46], [30, 46]],
+      [[28, 50], [36, 58], [28, 60]],
+      [[4, 16], [30, 24]],
+    ];
+    const LOOK = { skin: '#a88a72', hair: '#1e1818', tunic: '#3e3028', mantle: '#24201e', leather: '#3a2a1e', beard: true, scale: 3 };
+    routes.forEach((r, i) => {
+      const pts = r.map((p) => this.w(p));
+      const a = new Actor(this, 'nefilim' + i, 'Nefilim', { ...LOOK, tunic: ['#3e3028', '#2e3438', '#40302a'][i] } as Look, pts[0].x, pts[0].y);
+      a.setLabel(true);
+      a.setStrongShadow(true);
+      this.extras.push(a);
+      this.physics.add.collider(this.player.sprite, a.sprite);
+      let k = 1;
+      const next = () => {
+        if (!a.sprite.active) return;
+        const p = pts[k % pts.length];
+        k++;
+        a.target = { x: p.x, y: p.y, speed: 22, resolve: () => this.time.delayedCall(1500 + Math.random() * 2500, next) };
+      };
+      this.time.delayedCall(i * 1200, next);
+      // passos pesados: tremor perto do jogador
+      this.time.addEvent({ delay: 820, loop: true, callback: () => {
+        if (!a.moving || this.busy) return;
+        const dd = Phaser.Math.Distance.Between(this.player.x, this.player.y, a.x, a.y);
+        if (dd < 420) {
+          this.cameras.main.shake(120, 0.0025 * (1 - dd / 420));
+          if (dd < 260) sfx('stomp');
+        }
+      } });
     });
   }
 

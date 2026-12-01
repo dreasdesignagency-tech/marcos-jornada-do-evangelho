@@ -85,18 +85,19 @@ const ch: ChapterDef = {
       { f: 'obj', o: 'wsign', x: 2, y: 33 },
       // igreja em ruínas
       { f: 'rect', tile: 'rubble', x: 17, y: 33, w: 13, h: 12 },
-      { f: 'rect', tile: 'cwall', x: 17, y: 33, w: 3, h: 2 },
-      { f: 'rect', tile: 'cwall', x: 27, y: 33, w: 3, h: 3 },
-      { f: 'obj', o: 'cross', x: 23, y: 36 },
-      { f: 'obj', o: 'bench', x: 20, y: 41 },
-      { f: 'obj', o: 'bench', x: 26, y: 41 },
+      { f: 'obj', o: 'church', x: 23, y: 33 },
       { f: 'obj', o: 'scrap', x: 28, y: 43 },
       // rua e posto de controle
       { f: 'rect', tile: 'asphalt', x: 2, y: 45, w: 29, h: 4 },
       { f: 'obj', o: 'barrier', x: 8, y: 47 },
       { f: 'obj', o: 'barrier', x: 15, y: 47 },
       { f: 'obj', o: 'watchtower', x: 4, y: 48 },
-      { f: 'obj', o: 'wreck', x: 26, y: 47 },
+      { f: 'obj', o: 'carfire', x: 27, y: 47 },
+      { f: 'obj', o: 'carfire', x: 20, y: 46, v: 1 },
+      { f: 'obj', o: 'carfire', x: 31, y: 19, v: 2 },
+      // helicópteros pousados perto da saída do abrigo
+      { f: 'obj', o: 'heli', x: 25, y: 55 },
+      { f: 'obj', o: 'heli', x: 12, y: 61, v: 1 },
       // acampamento de refugiados
       { f: 'rect', tile: 'rubble', x: 2, y: 49, w: 36, h: 13 },
       { f: 'obj', o: 'tarp', x: 5, y: 52, v: 1 },

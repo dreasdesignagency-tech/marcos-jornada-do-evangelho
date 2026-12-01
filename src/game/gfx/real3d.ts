@@ -49,7 +49,7 @@ function pipeV(x: number, y: number, e0: number, e1: number, r: number, color = 
 
 const lights: THREE.Object3D[] = [];
 /** brilhos 2D aditivos para o jogo (posição na tela do mapa) */
-export interface Glow { x: number; y: number; color: number; r: number }
+export interface Glow { x: number; y: number; color: number; r: number; fire?: boolean }
 const glows: Glow[] = [];
 function light(x: number, y: number, e: number, color: number, intensity = 1.6, dist = 170, glow = 0) {
   const l = new THREE.PointLight(color, intensity, dist, 0);
@@ -484,6 +484,184 @@ function paintBunkerFloor(W: number, H: number, tile: (tx: number, ty: number) =
     }
   }
   return cv;
+}
+
+// ---------------- rua destruída (lá fora) ----------------
+function helicopter(x: number, fy: number, v: number) {
+  const g = new THREE.Group();
+  const body = v % 2 ? '#7a8a62' : '#6a7686';
+  const cy = fy - 16; // centro da fuselagem na tela
+  // esquis
+  for (const dy of [-9, 5]) {
+    g.add(pipeX(x - 26, x + 22, cy + dy, 2, 1.2, '#2a2a2a'));
+    for (const dx of [-14, 10]) g.add(bx(x + dx, cy + dy - 0.5, 1.2, 1, 7, '#2a2a2a'));
+  }
+  // fuselagem e cabine
+  const f = mottled(new THREE.SphereGeometry(1, 16, 10), body, 0.05);
+  f.scale.set(22, 12, 11 * S);
+  g.add(at(f, x, 17, cy * S));
+  const glass = at(new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI, 0, Math.PI / 2), K3.mat('#2a3a4a')), x - 12, 18, cy * S);
+  glass.scale.set(10, 9, 8 * S);
+  glass.rotation.y = Math.PI / 2;
+  g.add(glass);
+  // cauda
+  const tail = mottled(new THREE.CylinderGeometry(2.2, 4, 36, 10), body, 0.05);
+  tail.rotation.z = Math.PI / 2;
+  g.add(at(tail, x + 34, 20, cy * S));
+  g.add(bx(x + 50, cy - 1, 3, 2, 14, body, 16));
+  g.add(at(mesh(new THREE.BoxGeometry(1, 12, 0.8), '#1a1a1a'), x + 52, 24, (cy + 1.6) * S));
+  // rotor parado, pás caídas
+  g.add(cyl(x, cy, 2, 5, '#2a2a2a', 28));
+  for (let k = 0; k < 4; k++) {
+    const b = at(mesh(new THREE.BoxGeometry(46, 0.8, 3), '#1e1e22'), x, 33 - (k % 2) * 0.6, cy * S);
+    b.rotation.y = (k * Math.PI) / 2 + 0.4;
+    b.translateX(23);
+    g.add(b);
+  }
+  // faixa e luzes de navegação
+  g.add(bx(x - 4, cy + 4.5, 12, 0.5, 4, '#c8c0a0', 14));
+  g.add(gsphere(x + 52, cy, 1.2, '#ff3030', 30));
+  g.add(gsphere(x - 6, cy + 5, 1, '#30ff60', 10));
+  glows.push({ x: x + 52, y: cy - 30 * K, color: 0xff3030, r: 26 });
+  light(x - 10, cy + 20, 60, 0xd8e4ff, 1.3, 170);
+  add(g, fy, 'heli');
+}
+function burningCar(x: number, fy: number, v: number) {
+  const g = new THREE.Group();
+  const cy = fy - 10;
+  const c = ['#7a4a34', '#5a5052', '#8a5a3a'][v % 3];
+  g.add(bx(x - 22, cy - 9, 44, 18, 9, c, 3, 0.18));
+  g.add(bx(x - 12, cy - 8, 22, 16, 8, '#3a2c26', 12, 0.25));
+  // capô amassado e porta caída
+  const hood = bx(x - 22, cy - 8, 11, 16, 2, '#4a3026', 12, 0.2);
+  hood.rotation.z = 0.25;
+  g.add(hood);
+  const door = bx(x - 4, cy + 10, 12, 1.2, 7, c, 0, 0.2);
+  door.rotation.x = -1.2;
+  g.add(door);
+  for (const [dx, dy] of [[-15, -9], [13, -9], [-15, 9], [13, 9]]) {
+    const w = at(mottled(new THREE.CylinderGeometry(4, 4, 3, 10), '#151313', 0.1), x + dx, 4, (cy + dy) * S);
+    w.rotation.x = Math.PI / 2;
+    g.add(w);
+  }
+  // brasas
+  for (let k = 0; k < 7; k++) g.add(gbx(x - 10 + rr(0, 16), cy - 6 + rr(0, 10), rr(1.5, 3), rr(1, 2.5), 0.5, ['#ff6a1a', '#ffb03a', '#ff3a10'][k % 3], 20.2));
+  light(x, cy, 26, 0xff7a2a, 2.2, 170);
+  glows.push({ x, y: cy - 24 * K, color: 0xff7a2a, r: 90, fire: true });
+  add(g, fy, 'carfire');
+}
+function churchRuin(cx: number, fy: number) {
+  // cx/fy: centro da fachada (no fundo da igreja)
+  const STONE = '#8a8278', DARK = '#5a544c';
+  const yN = fy - 16; // linha da parede norte
+  const x0 = cx - 104, x1 = cx + 104;
+  const wallSeg = (a: number, b: number, h0: number, h1: number) => {
+    const g = new THREE.Group();
+    const n = Math.max(1, Math.round((b - a) / 8));
+    for (let i = 0; i < n; i++) {
+      const xa = a + ((b - a) * i) / n, w = (b - a) / n;
+      const hh = h0 + (h1 - h0) * (i / n) + rr(-6, 6);
+      g.add(bx(xa, yN - 10, w + 0.2, 10, Math.max(6, hh), i % 2 ? STONE : '#827a70', 0, 0.12));
+    }
+    return g;
+  };
+  // fachada norte: dois trechos com o vão da janela gótica no meio
+  const left = wallSeg(x0, cx - 18, 54, 70);
+  const right = wallSeg(cx + 18, x1, 66, 34);
+  const mid = new THREE.Group();
+  mid.add(bx(cx - 18, yN - 10, 36, 10, 14, STONE, 0, 0.1));
+  for (const sx of [cx - 18, cx + 12]) mid.add(bx(sx, yN - 10, 6, 10, 64, DARK, 0, 0.08));
+  // arco quebrado
+  for (let k = 0; k < 7; k++) {
+    const a = Math.PI * (k / 6);
+    if (k === 4) continue;
+    mid.add(bx(cx + Math.cos(a) * 15 - 3, yN - 9, 6, 8, 5, DARK, 62 + Math.sin(a) * 14, 0.08));
+  }
+  // vitral partido (cacos coloridos que ainda brilham)
+  for (let k = 0; k < 9; k++) mid.add(gbx(cx - 10 + rr(0, 18), yN - 5, rr(2, 4), 0.6, rr(2, 5), ['#c04a8a', '#4a8ac8', '#e0b040', '#4ac08a'][k % 4], 20 + rr(0, 30)));
+  // cruz partida tombada na frente da fachada
+  const cross = new THREE.Group();
+  cross.add(bx(cx - 2.5, yN - 2, 5, 4, 30, '#a89a86', 0, 0.06));
+  const arm = bx(cx - 11, yN - 2, 22, 4, 5, '#a89a86', 0, 0.06);
+  arm.position.y = 20;
+  cross.add(arm);
+  const top = bx(cx + 4, yN + 6, 5, 4, 12, '#a89a86', 0, 0.06);
+  top.rotation.z = 1.25;
+  top.position.y = 2;
+  cross.add(top);
+  for (const [g, d] of [[left, yN], [mid, yN], [right, yN]] as const) add(g, d, 'church');
+  add(cross, yN + 6, 'church');
+  // torre do sino (cotoco) no canto oeste
+  const tower = new THREE.Group();
+  tower.add(bx(x0 - 6, yN - 22, 30, 24, 84, '#7a7268', 0, 0.12));
+  for (let k = 0; k < 6; k++) tower.add(bx(x0 - 6 + k * 5, yN - 22, 5, 24, rr(2, 14), '#7a7268', 84, 0.15));
+  tower.add(bx(x0 + 3, yN + 1.6, 12, 0.6, 18, '#1a1612', 52));
+  add(tower, yN + 2, 'church');
+  // paredes laterais quebradas (descendo até virar entulho)
+  for (const sx of [x0, x1 - 10]) {
+    for (let k = 0; k < 6; k++) {
+      const g = new THREE.Group();
+      const ya = yN + k * 18, hh = Math.max(4, 50 - k * 10 + rr(-6, 6));
+      if (k === 3 && sx === x1 - 10) continue; // brecha
+      g.add(bx(sx, ya, 10, 18, hh, k % 2 ? STONE : '#827a70', 0, 0.12));
+      add(g, ya + 18, 'church');
+    }
+  }
+  // viga do telhado caída na nave
+  const beam = new THREE.Group();
+  const bm = bx(cx - 60, yN + 70, 90, 6, 6, '#4a3424', 0, 0.12);
+  bm.rotation.y = 0.35;
+  bm.rotation.z = 0.12;
+  beam.add(bm);
+  add(beam, yN + 80, 'church');
+  // bancos (alguns tombados)
+  for (let r = 0; r < 4; r++) for (const side of [-1, 1]) {
+    if ((r + side) % 3 === 0) continue;
+    const g = new THREE.Group();
+    const bxp = cx + side * 50 - 26, byp = yN + 64 + r * 26;
+    const pew = new THREE.Group();
+    pew.add(bx(bxp, byp, 52, 6, 7, '#6a4a30', 0, 0.1));
+    pew.add(bx(bxp, byp - 2, 52, 2, 14, '#5a3e28', 0, 0.1));
+    if ((r * 3 + side + 4) % 4 === 0) { pew.rotation.x = -1.3; pew.position.set(0, 4, 6); }
+    g.add(pew);
+    add(g, byp + 6, 'church');
+  }
+  // entulho e fumaça
+  for (let k = 0; k < 14; k++) {
+    const g = new THREE.Group();
+    const px = rr(x0, x1), py = rr(yN + 10, yN + 170);
+    g.add(at(mottled(new THREE.DodecahedronGeometry(rr(2.5, 6), 0), ['#8a8278', '#6a645c', '#9a9086'][k % 3], 0.15, 0.6), px, 2, py * S));
+    k3Decor.add(g);
+  }
+  light(cx, yN + 30, 60, 0xffb070, 0.9, 200);
+}
+
+const STREET_LIGHT: LightOpts = { hemi: [0xa0a8d8, 0x302838, 1.25], sun: [0xb8c8ff, 1.7], dir: [-320, 1000, 260], shadowOnly: true };
+
+/** Lá fora: só os destaques viram 3D (o resto do distrito continua 2D por baixo). */
+export async function buildStreet3D(built: BuiltMap, n: number): Promise<Proc3D> {
+  k3Reset(3000 + n * 17);
+  lights.length = 0;
+  glows.length = 0;
+  const W = built.w * 16, H = built.h * 16;
+  const handled: number[] = [];
+  built.objects.forEach((o, i) => {
+    const x = (o.x + 0.5) * 16, y = (o.y + 1) * 16;
+    k3Ref(i);
+    const before = k3Count();
+    if (o.o === 'heli') helicopter(x, y, o.v);
+    else if (o.o === 'carfire') burningCar(x, y, o.v);
+    else if (o.o === 'church') churchRuin(x, y);
+    if (k3Count() > before) handled.push(i);
+    k3Ref(undefined);
+  });
+  const blank = document.createElement('canvas');
+  blank.width = W;
+  blank.height = H;
+  const { bg, sprites, cover, cols, rows, full } = await renderScene(W, H, blank, lights, STREET_LIGHT);
+  const blocked = new Uint8Array(cols * rows);
+  for (let i = 0; i < blocked.length; i++) if (cover[i] > full * 0.4) blocked[i] = 1;
+  return { bg, sprites, blocked, water: new Uint8Array(cols * rows), cols, rows, handled, glows: glows.slice(), hybrid: true };
 }
 
 // ---------------- montagem ----------------
