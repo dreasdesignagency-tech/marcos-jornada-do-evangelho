@@ -68,12 +68,61 @@ export function lookKey(look: Look) {
   return 'char_' + (h >>> 0).toString(36);
 }
 
+/** Resolução dos personagens: cada pixel da arte vira CR×CR (bordas suavizadas, nítido no zoom). */
+export const CR = 3;
+const SHEET_COLS = 16;
+
+/** Scale3x (AdvMAME3x) de um quadro: suaviza diagonais sem inventar cores. */
+function scale3x(src: Uint32Array, w: number, h: number, dst: Uint32Array, dw: number, ox: number, oy: number) {
+  const px = (x: number, y: number) => src[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const A = px(x - 1, y - 1), B = px(x, y - 1), C = px(x + 1, y - 1), D = px(x - 1, y), E = px(x, y), F = px(x + 1, y), G = px(x - 1, y + 1), H = px(x, y + 1), I = px(x + 1, y + 1);
+    const db = D === B && D !== H && B !== F, bf = B === F && B !== D && F !== H, dh = D === H && D !== B && H !== F, hf = H === F && D !== H && B !== F;
+    const o = [
+      db ? D : E, (db && E !== C) || (bf && E !== A) ? B : E, bf ? F : E,
+      (db && E !== G) || (dh && E !== A) ? D : E, E, (bf && E !== I) || (hf && E !== C) ? F : E,
+      dh ? D : E, (dh && E !== I) || (hf && E !== G) ? H : E, hf ? F : E,
+    ];
+    const bx = ox + x * 3, by = oy + y * 3;
+    for (let k = 0; k < 9; k++) dst[(by + Math.floor(k / 3)) * dw + bx + (k % 3)] = o[k];
+  }
+}
+
+/** Folha em alta resolução: Scale3x por quadro + luz de borda suave (volume). */
+function hiResSheet(sheet: HTMLCanvasElement): HTMLCanvasElement {
+  const n = VARIANTS * 32, rows = Math.ceil(n / SHEET_COLS);
+  const fw = 32, fh = 48, W = SHEET_COLS * fw * CR, H = rows * fh * CR;
+  const all = new Uint32Array(sheet.getContext('2d')!.getImageData(0, 0, sheet.width, sheet.height).data.buffer);
+  const src = new Uint32Array(fw * fh);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const octx = out.getContext('2d')!;
+  const img = octx.createImageData(W, H);
+  const dst = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < n; i++) {
+    const x0 = (i % 4) * fw, y0 = Math.floor(i / 4) * fh;
+    for (let y = 0; y < fh; y++) src.set(all.subarray((y0 + y) * sheet.width + x0, (y0 + y) * sheet.width + x0 + fw), y * fw);
+    scale3x(src, fw, fh, dst, W, (i % SHEET_COLS) * fw * CR, Math.floor(i / SHEET_COLS) * fh * CR);
+  }
+  // luz de borda: pixels opacos com o vizinho de cima/esquerda transparente ficam um pouco mais claros
+  const d = img.data;
+  for (let y = 1; y < H; y++) for (let x = 1; x < W; x++) {
+    const i = (y * W + x) * 4;
+    if (d[i + 3] < 200) continue;
+    if (d[i - W * 4 + 3] < 40 || d[i - 4 + 3] < 40) {
+      d[i] = Math.min(255, d[i] * 1.14 + 8); d[i + 1] = Math.min(255, d[i + 1] * 1.14 + 8); d[i + 2] = Math.min(255, d[i + 2] * 1.12 + 6);
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return out;
+}
+
 export function ensureCharTexture(scene: Phaser.Scene, look: Look) {
-  const key = lookKey(look);
+  const key = lookKey(look) + '_hd';
   if (!scene.textures.exists(key)) {
-    const canvas = buildCharSheet(recolor(look));
+    const canvas = hiResSheet(buildCharSheet(recolor(look)));
     const tex = scene.textures.addCanvas(key, canvas)!;
-    for (let i = 0; i < VARIANTS * 32; i++) tex.add(i, 0, (i % 4) * 32, Math.floor(i / 4) * 48, 32, 48);
+    for (let i = 0; i < VARIANTS * 32; i++) tex.add(i, 0, (i % SHEET_COLS) * 32 * CR, Math.floor(i / SHEET_COLS) * 48 * CR, 32 * CR, 48 * CR);
   }
   return key;
 }
@@ -193,10 +242,10 @@ export class Actor {
     this.shadow = scene.add.ellipse(x, y, 20 * this.baseScale, 7 * this.baseScale, 0x1e140a, 0.3);
     this.sprite = scene.physics.add.sprite(x, y, this.key, 0);
     this.sprite.setOrigin(0.5, 1); // âncora fixa no centro dos pés (nunca recentraliza por conteúdo)
-    this.sprite.setScale(this.baseScale);
+    this.sprite.setScale(this.baseScale / CR);
     const body = this.sprite.body as Phaser.Physics.Arcade.Body;
-    body.setSize(14, 8);
-    body.setOffset(9, 39);
+    body.setSize(14 * CR, 8 * CR);
+    body.setOffset(9 * CR, 39 * CR);
     if (!isPlayer) {
       body.setImmovable(true);
       body.pushable = false;
@@ -680,15 +729,15 @@ export class Actor {
     this.applyFrame();
 
     // escala SEMPRE fixa: nenhuma deformação do corpo
-    const sc = this.baseScale;
+    const sc = this.baseScale / CR;
     if (!this.scene.tweens.isTweening(this.sprite) && (this.sprite.scaleX !== sc || this.sprite.scaleY !== sc)) this.sprite.setScale(sc);
 
     // altura do desenho: pulo + suspensão da corrida (desloca, não deforma)
     const bob = running ? MOTION.runBobPx * Math.abs(Math.sin(this.phase * Math.PI)) : 0;
     const lift = this.z + this.ground + bob;
     const hh = lift / (this.sprite.scaleY || 1);
-    this.sprite.setDisplayOrigin(16, 48 + hh);
-    (this.sprite.body as Phaser.Physics.Arcade.Body).setOffset(9, 39 + hh);
+    this.sprite.setDisplayOrigin(16 * CR, 48 * CR + hh);
+    (this.sprite.body as Phaser.Physics.Arcade.Body).setOffset(9 * CR, 39 * CR + hh);
 
     // inclinação discreta só de lado ao correr (provisória até existir pose de corrida)
     const side = this.dir8 === 'right' ? 1 : this.dir8 === 'left' ? -1 : 0;
@@ -713,7 +762,7 @@ export class Actor {
         .setAlpha(0.55 * hk)
         .setVisible(!this.hidden);
     }
-    const top = this.y - 50 * sc - this.z - this.ground + this.crouchLevel * 1.5 * sc;
+    const top = this.y - 50 * this.baseScale - this.z - this.ground + this.crouchLevel * 1.5 * this.baseScale;
     this.label?.setPosition(this.x, top).setDepth(9050);
     this.emote?.setPosition(this.x, top - (this.label?.visible ? 10 : 0)).setDepth(9051);
     this.updateDebug(top);
