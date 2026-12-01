@@ -25,6 +25,7 @@ import Letter from './overlays/Letter';
 import Comic from './overlays/Comic';
 import { getChapter } from '../data/chapters';
 import { rainAmbience } from '../audio/audio';
+import { useNet } from '../net/net';
 
 export default function GameScreen() {
   const s = useStore();
@@ -122,6 +123,7 @@ export default function GameScreen() {
       <Letter />
       <Comic />
       <NeuralLink />
+      {!u.cutscene && <CoopBadge chapter={u.chapter} />}
       {DevLayer && isDevSession() && <Suspense fallback={null}><DevLayer /></Suspense>}
       <div className="pointer-events-none absolute left-1/2 top-24 z-50 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:top-20">
         {u.toast.map((t) => (
@@ -131,6 +133,19 @@ export default function GameScreen() {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Selo da sala cooperativa: código e quem está no mesmo capítulo. */
+function CoopBadge({ chapter }: { chapter: number }) {
+  const n = useNet();
+  const r = n.room;
+  if (!r?.ready) return null;
+  const here = r.peers.filter((p) => p.chapter === chapter).length;
+  return (
+    <div className="pointer-events-none absolute bottom-2 left-1/2 z-30 -translate-x-1/2 rounded bg-black/55 px-2 py-0.5 text-[11px] text-[#fbe9c4]">
+      👥 Sala {r.code} · {here}/{r.peers.length} aqui
     </div>
   );
 }

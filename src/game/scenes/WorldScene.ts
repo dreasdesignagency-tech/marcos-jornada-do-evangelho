@@ -15,6 +15,8 @@ import { Actor, type MoveMode } from '../systems/Actor';
 import { input } from '../../core/input';
 import type { Galileia3D, Proc3D } from '../gfx/galileia3d';
 import { spawnAmbient } from '../systems/ambient';
+import { attachCoop } from '../systems/coop';
+import { sendStep } from '../../net/net';
 import { FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
 
 // Estamina: ~15 s de corrida com a barra cheia
@@ -287,6 +289,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.spawnNpcs();
     spawnAmbient(this);
+    attachCoop(this);
     this.restoreSceneState();
     this.spawnScrolls();
     this.spawnSide();
@@ -1092,12 +1095,14 @@ export class WorldScene extends Phaser.Scene {
     return null;
   }
 
-  async completeStep(s: StepDef) {
+  /** `remote`: concluído por um colega da sala (não reenvia). */
+  async completeStep(s: StepDef, remote = false) {
     if (this.prog.steps.includes(s.id)) return;
     this.prog.steps.push(s.id);
     commit(this.def.n);
+    if (!remote) sendStep(this.def.n, s.id);
     sfx(this.def.solemn ? 'chime' : 'quest');
-    store.toast(this.def.solemn ? `Registrado: ${s.title}` : `Missão concluída: ${s.title}`, this.def.solemn ? '🕊️' : '✅');
+    if (!remote) store.toast(this.def.solemn ? `Registrado: ${s.title}` : `Missão concluída: ${s.title}`, this.def.solemn ? '🕊️' : '✅');
     this.pose('write');
     this.refreshVisibility();
     if (s.gives) giveItem(s.gives);

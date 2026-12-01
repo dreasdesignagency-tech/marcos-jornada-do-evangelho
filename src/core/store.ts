@@ -50,7 +50,7 @@ export interface StoryState {
 export interface RecordEntry { name: string; score: number; chapters: number; ms: number; at: number }
 
 export type Screen =
-  | 'title' | 'create' | 'chapters' | 'diary' | 'ranking' | 'achievements' | 'settings' | 'game' | 'ending';
+  | 'title' | 'create' | 'chapters' | 'diary' | 'ranking' | 'achievements' | 'settings' | 'game' | 'ending' | 'online';
 
 export interface DialogState {
   lines: Line[];

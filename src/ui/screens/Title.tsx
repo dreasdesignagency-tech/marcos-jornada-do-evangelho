@@ -5,10 +5,13 @@ import { Motes, Portrait } from '../common';
 import { chaptersDone, totalBest, playerLevel, unlockAchievement } from '../../core/progression';
 import { CHAPTERS } from '../../data/chapters';
 import { nextStoryChapter, hasFlag } from '../../core/story';
+import { isHost, sendGo } from '../../net/net';
 
 export function goChapter(n: number) {
   const s = store.save;
   if (!s) return;
+  // multiplayer: o anfitrião leva a sala junto
+  if (isHost()) sendGo(n);
   store.setUi({ chapter: n, screen: 'game', panel: null, dialog: null, message: false, minigame: null, counter: null, cinematic: null });
   unlockAchievement('first-step');
 }
@@ -44,6 +47,7 @@ export default function Title() {
     { label: 'Continuar', gold: !!save, disabled: !save, act: () => { sfx('select'); unlockAudio(); goChapter(continueChapter()); } },
     { label: 'Capítulos', disabled: !save, act: () => go('chapters') },
     { label: 'Diário do Evangelho', disabled: !save, act: () => go('diary') },
+    { label: 'Multiplayer', act: () => go('online') },
     { label: 'Ranking', act: () => go('ranking') },
     { label: 'Conquistas', disabled: !save, act: () => go('achievements') },
     { label: 'Configurações', act: () => go('settings') },
