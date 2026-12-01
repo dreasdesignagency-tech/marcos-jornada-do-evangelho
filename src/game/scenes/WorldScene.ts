@@ -31,6 +31,8 @@ let gal3d: Galileia3D | null = null;
 let gal3dP: Promise<Galileia3D> | null = null;
 // Capítulos 6 a 16 em 3D: guarda só o último mapa montado (memória do celular)
 let proc3d: { n: number; g: Proc3D; built: BuiltMap } | null = null;
+/** capítulos do mundo real montados em 3D (bunker) */
+const REAL3D = [102];
 const G3_RS = 1.5, G3_W = 1536, G3_H = 1024;
 const TOUCH = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 import { buildMap, clearAround, type BuiltMap } from '../maps/builder';
@@ -237,7 +239,7 @@ export class WorldScene extends Phaser.Scene {
       const t = this.add.text(this.scale.width / 2, this.scale.height / 2, 'Montando o cenário em 3D…', { fontFamily: '"Press Start 2P", monospace', fontSize: '12px', color: '#f2e4c0' }).setOrigin(0.5).setScrollFactor(0);
       this.tweens.add({ targets: t, alpha: 0.4, yoyo: true, repeat: -1, duration: 600 });
       const built = this.prepareBuilt();
-      import('../gfx/galileia3d').then((m) => m.buildProc3D(built, n)).then((g) => {
+      (REAL3D.includes(n) ? import('../gfx/real3d').then((m) => m.buildReal3D(built, n)) : import('../gfx/galileia3d').then((m) => m.buildProc3D(built, n))).then((g) => {
         if (proc3d) {
           const old = `p3_${proc3d.n}`;
           if (this.textures.exists(old + '_bg')) this.textures.remove(old + '_bg');
@@ -770,7 +772,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Capítulos bíblicos com mapa procedural ganham cenário em 3D. */
   get use3DProc() {
-    return this.def.map.kind === 'proc' && !this.def.story && this.def.n >= 6 && this.def.n <= 16;
+    return this.def.map.kind === 'proc' && ((!this.def.story && this.def.n >= 6 && this.def.n <= 16) || REAL3D.includes(this.def.n));
   }
 
   /** Monta a grade e os objetos do mapa procedural (determinístico). */
@@ -829,7 +831,7 @@ export class WorldScene extends Phaser.Scene {
     const ts = tm.addTilesetImage('tileset', 'tileset', T, T, 0, 0)!;
     this.layer = tm.createLayer(0, ts, 0, 0)!;
     this.layer.setScale(MS).setDepth(-9000);
-    this.interiorFog(built, map.base);
+    if (!p3) this.interiorFog(built, map.base);
     const solid: number[] = [];
     for (const name of SOLID_TILES) {
       if (name === 'water' || name === 'deep') continue;
@@ -842,6 +844,11 @@ export class WorldScene extends Phaser.Scene {
     // cenário 3D: o tilemap fica invisível (só colisão) e os objetos viram modelos
     const imgs3d = p3 ? this.place3D(p3.g, `p3_${this.def.n}`, false) : [];
     if (p3) this.layer.setVisible(false);
+    // brilho das luzes do cenário 3D (neon pisca de leve)
+    if (p3?.g.glows) for (const gl of p3.g.glows) {
+      const img = this.add.image(gl.x * MS, gl.y * MS, 'light').setBlendMode(Phaser.BlendModes.ADD).setTint(gl.color).setAlpha(0.32).setDepth(9000).setScale((gl.r * MS) / 128);
+      this.tweens.add({ targets: img, alpha: 0.2, yoyo: true, repeat: -1, duration: 900 + Math.random() * 1600, ease: 'Sine.inOut', delay: Math.random() * 1000 });
+    }
     for (const [oi, o] of built.objects.entries()) {
       if (p3 && p3.g.handled.includes(oi)) {
         const si = p3.g.sprites.findIndex((sp) => (sp as { ref?: number }).ref === oi);

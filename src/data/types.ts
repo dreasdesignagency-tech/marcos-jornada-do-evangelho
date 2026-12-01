@@ -183,7 +183,10 @@ export type ObjName =
   | 'pipe' | 'neon' | 'barrelfire' | 'screen' | 'container' | 'wreck' | 'barrier' | 'watchtower' | 'tarp' | 'server'
   | 'capsule' | 'generator' | 'cables' | 'bed' | 'shelf' | 'locker' | 'photo' | 'backpack' | 'console' | 'banner'
   | 'vent' | 'cot' | 'swing' | 'torch' | 'chest' | 'hatch' | 'antenna' | 'scrap'
-  | 'arenagate' | 'billboard' | 'emblem' | 'neoncross' | 'kiosk' | 'neonfence' | 'wsign' | 'stairsup' | 'lantern';
+  | 'arenagate' | 'billboard' | 'emblem' | 'neoncross' | 'kiosk' | 'neonfence' | 'wsign' | 'stairsup' | 'lantern'
+  // bunker 3D e ruas destruídas
+  | 'neonorb' | 'workbench' | 'machine' | 'cabinet' | 'chair' | 'planter' | 'tank' | 'counter' | 'dtable' | 'bunk' | 'fan'
+  | 'heli' | 'carfire' | 'church' | 'horse' | 'cart';
 
 export type Feature =
   | { f: 'rect'; tile: TileName; x: number; y: number; w: number; h: number }

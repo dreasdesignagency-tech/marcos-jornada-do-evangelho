@@ -929,7 +929,14 @@ function buildScene() {
 }
 
 /** Renderiza a cena montada (objs + decor) num fundo e em sprites; devolve a cobertura de silhueta por célula de 8 px. */
-async function renderScene(W: number, H: number, groundCanvas: HTMLCanvasElement, extras: THREE.Object3D[]) {
+export interface LightOpts {
+  hemi: [number, number, number];
+  sun: [number, number];
+  /** direção do sol (a partir do centro) */
+  dir?: [number, number, number];
+  shadowBias?: number;
+}
+export async function renderScene(W: number, H: number, groundCanvas: HTMLCanvasElement, extras: THREE.Object3D[], light?: LightOpts) {
   const RS = G3_RS;
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -939,11 +946,11 @@ async function renderScene(W: number, H: number, groundCanvas: HTMLCanvasElement
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene();
-  const hemi = new THREE.HemisphereLight(0xffeedd, 0x6a5a40, 1.3);
+  const hemi = new THREE.HemisphereLight(light?.hemi[0] ?? 0xffeedd, light?.hemi[1] ?? 0x6a5a40, light?.hemi[2] ?? 1.3);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffe2b8, 3.0);
+  const sun = new THREE.DirectionalLight(light?.sun[0] ?? 0xffe2b8, light?.sun[1] ?? 3.0);
   const ctr = new THREE.Vector3(W / 2, 0, (H / 2) * S);
-  sun.position.copy(ctr).add(new THREE.Vector3(-520, 1000, -420));
+  sun.position.copy(ctr).add(new THREE.Vector3(...(light?.dir ?? [-520, 1000, -420])));
   sun.target.position.copy(ctr);
   scene.add(sun, sun.target);
   hemi.layers.enableAll();
@@ -968,7 +975,7 @@ async function renderScene(W: number, H: number, groundCanvas: HTMLCanvasElement
   ground.position.copy(ctr);
   ground.receiveShadow = true;
   scene.add(ground);
-  for (const e of extras) scene.add(e);
+  for (const e of extras) { scene.add(e); e.traverse((c) => { if ((c as THREE.Light).isLight) c.layers.enableAll(); }); }
   scene.add(decor);
   decor.traverse((o) => o.layers.set(0));
   for (const o of objs) {
@@ -1076,6 +1083,8 @@ export interface Proc3D {
   rows: number;
   /** índices de built.objects que viraram modelo 3D (o resto continua 2D) */
   handled: number[];
+  /** brilhos aditivos (luzes neon, lâmpadas) em px do mapa */
+  glows?: { x: number; y: number; color: number; r: number }[];
 }
 
 const TILE_RGB: Record<string, number[]> = {
@@ -1387,3 +1396,12 @@ export async function buildProc3D(built: BuiltMap, n: number): Promise<Proc3D> {
   }
   return { bg, sprites, blocked, water, cols, rows, handled };
 }
+
+// ---- kit para outros cenários 3D (mundo real) ----
+export const K3 = { P, mat, mesh, mottled, box, at, rnd, rr, hash, fbm, vnoise, hex, crate, barrel, S, K };
+export function k3Reset(sd: number) { seed = sd; objs.length = 0; decor.clear(); }
+export function k3Add(g: THREE.Group, depth: number, kind: string, block = true) { addObj(g, depth, kind, block); }
+export function k3Ref(r: number | undefined) { curRef = r; }
+export function k3Count() { return objs.length; }
+export function k3Unblock(from: number) { for (let k = from; k < objs.length; k++) objs[k].block = false; }
+export const k3Decor = decor;
