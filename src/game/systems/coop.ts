@@ -4,7 +4,7 @@ import type { WorldScene } from '../scenes/WorldScene';
 import type { Dir } from '../../data/types';
 import { Actor } from './Actor';
 import { store } from '../../core/store';
-import { inRoom, myUid, netState, onPos, onStep, peer, sendPos } from '../../net/net';
+import { inRoom, myUid, netState, onPos, onStep, peer, sendPos, sendStep } from '../../net/net';
 
 interface Remote { a: Actor; tx: number; ty: number; f: Dir; m: boolean; seen: number }
 
@@ -21,6 +21,8 @@ export function attachCoop(sc: WorldScene) {
     sc.extras.push(a);
     const r: Remote = { a, tx: x, ty: y, f: 'down', m: false, seen: sc.time.now };
     remotes.set(uid, r);
+    // colega chegou no capítulo: manda o que eu já concluí (o progresso fica igual para todos)
+    for (const id of sc.prog.steps) sendStep(n, id);
     return r;
   };
   const drop = (uid: string) => {
@@ -49,6 +51,7 @@ export function attachCoop(sc: WorldScene) {
     if (!st || sc.prog.steps.includes(st.id)) return;
     const who = peer(m.uid)?.name ?? 'Um colega';
     store.toast(`${who} concluiu: ${st.title}`, '🤝');
+    sc.abortChallengeFor(st.id);
     await sc.completeStep(st, true);
   });
 

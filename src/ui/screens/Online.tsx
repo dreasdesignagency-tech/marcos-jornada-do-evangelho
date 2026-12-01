@@ -176,7 +176,14 @@ function Lobby() {
           <p className="text-xs opacity-75">Todos vão para o capítulo escolhido. Missões concluídas por um jogador valem para todos.</p>
         </div>
       ) : (
-        <p className="text-center text-sm">Esperando o anfitrião começar…</p>
+        (() => {
+          const hc = room.peers.find((pe) => pe.uid === hostUid(room.peers))?.chapter;
+          return hc ? (
+            <button className="btn btn-gold" onClick={() => { sfx('select'); goChapter(hc); }}>Entrar no capítulo {hc} com o grupo</button>
+          ) : (
+            <p className="text-center text-sm">Esperando o anfitrião começar…</p>
+          );
+        })()
       )}
       <button className="btn" onClick={() => leaveRoom()}>Sair da sala</button>
     </div>

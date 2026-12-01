@@ -1455,7 +1455,8 @@ export class WorldScene extends Phaser.Scene {
         await this.completeStep(s);
       } else {
         this.startedStep = '';
-        store.toast('Desafio interrompido — fale novamente para tentar de novo', '↺');
+        // (no multiplayer, um colega pode ter concluído enquanto isso)
+        if (!this.prog.steps.includes(s.id)) store.toast('Desafio interrompido — fale novamente para tentar de novo', '↺');
       }
       return;
     }
@@ -1702,6 +1703,25 @@ export class WorldScene extends Phaser.Scene {
       d.type === 'waypoints' ? d.label : d.type === 'follow' ? 'Acompanhe de perto' : d.type === 'trial' ? 'Perguntas respondidas' : '';
     const have = d.type === 'lamps' ? Math.round(d.duration - (rt.timeLeft ?? 0)) : d.type === 'follow' ? rt.data.i : rt.have;
     store.setUi({ counter: { label, have, need: rt.need, time: rt.timeLeft !== undefined && d.type !== 'lamps' ? Math.ceil(rt.timeLeft) : d.type === 'lamps' ? Math.ceil(rt.timeLeft ?? 0) : undefined } });
+  }
+
+  /** Multiplayer: um colega concluiu o passo que estava em andamento aqui — encerra o desafio sem repetir. */
+  abortChallengeFor(stepId: string) {
+    const mg = store.ui.minigame as { resolve?: (ok: boolean) => void } | null;
+    if (mg && this.startedStep === stepId) {
+      store.setUi({ minigame: null });
+      mg.resolve?.(false);
+    }
+    const rt = this.ch;
+    if (!rt || rt.step.id !== stepId) return;
+    this.ch = null;
+    rt.objs.forEach((o) => o.destroy());
+    rt.actors.forEach((a) => a.destroy());
+    this.carrying?.destroy();
+    this.carrying = undefined;
+    this.interactables = this.interactables.filter((i) => !(rt.data.its ?? []).includes(i));
+    store.setUi({ counter: null, hotcold: null });
+    this.startedStep = '';
   }
 
   async finishChallenge(ok: boolean) {
