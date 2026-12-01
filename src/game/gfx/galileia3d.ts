@@ -4,6 +4,7 @@
 // onde o modelo aparece na tela, o jogador não passa (nada de andar sobre folhas ou telhados).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { BuiltMap } from '../maps/builder';
 import { GAL_GROUND, GAL_ROCK } from '../maps/galileia3dData';
 import { TREES, PALMS, BUSHES, FIRE } from './galileiaAnim';
 
@@ -12,7 +13,7 @@ export const G3_RS = 1.5; // resolução da renderização por pixel do mapa
 export const G3_CELL = 8; // grade de colisão (px do mapa)
 const S = Math.SQRT2, K = Math.SQRT1_2;
 
-export interface G3Sprite { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number; depth: number; kind: string }
+export interface G3Sprite { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number; depth: number; kind: string; ref?: number }
 export interface Galileia3D {
   bg: HTMLCanvasElement;
   sprites: G3Sprite[];
@@ -95,15 +96,16 @@ function at<T extends THREE.Object3D>(o: T, x: number, y: number, z: number) {
 }
 
 // ---------------- modelos ----------------
-type Obj = { g: THREE.Group; depth: number; kind: string; block: boolean };
+type Obj = { g: THREE.Group; depth: number; kind: string; block: boolean; ref?: number };
 const objs: Obj[] = [];
 const decor = new THREE.Group(); // coisas baixas que ficam no fundo (píer, degraus, juncos)
+let curRef: number | undefined; // índice do objeto do mapa procedural que está sendo modelado
 function addObj(g: THREE.Group, depth: number, kind: string, block = true) {
-  objs.push({ g, depth, kind, block });
+  objs.push({ g, depth, kind, block, ref: curRef });
 }
 
 /** Árvore copada: copa em (cx, cy) na tela com raio r. */
-function tree(cx: number, cy: number, r: number) {
+function tree(cx: number, cy: number, r: number, pal?: string[]) {
   const g = new THREE.Group();
   const yb = cy + r * 0.95;
   const hc = (yb - cy) * S;
@@ -116,7 +118,7 @@ function tree(cx: number, cy: number, r: number) {
     br.rotation.set(Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8);
     g.add(at(br, base.x + Math.sin(a) * r * 0.2, hc * 0.75, base.z - Math.cos(a) * r * 0.2));
   }
-  const greens = ['#4c8a2c', '#5a9c33', '#68ad3b', '#3f7826', '#73b844'];
+  const greens = pal ?? ['#4c8a2c', '#5a9c33', '#68ad3b', '#3f7826', '#73b844'];
   const n = 7;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + rnd();
@@ -345,8 +347,10 @@ function synagogue() {
   addObj(g, 550, 'house');
 }
 
-function well(cx: number, yc: number) {
+function well(cx: number, yc: number, s = 1) {
   const g = new THREE.Group();
+  g.scale.setScalar(s);
+  g.position.set(cx * (1 - s), 0, yc * S * (1 - s));
   const z = yc * S;
   g.add(at(mottled(new THREE.CylinderGeometry(30, 32, 24 * S, 14, 3, true), '#9a9a96', 0.12, 1), cx, 12 * S, z));
   g.add(at(mottled(new THREE.CylinderGeometry(22, 22, 24 * S, 14, 1, true), '#6a6a66', 0.1), cx, 12 * S, z));
@@ -502,11 +506,18 @@ function reeds(x0: number, y0: number, x1: number, y1: number) {
 }
 
 // ---------------- rochedos (campo de altura a cada 4 px) ----------------
-function rockTerrain() {
-  const G = 4, nx = G3_W / G + 1, ny = G3_H / G + 1;
+type RockStyle = { hMax: (px: number, py: number) => number; top: (px: number, py: number) => string; side: (px: number, py: number, band: number) => string; jitter?: number; flatTop?: boolean };
+const GAL_STYLE: RockStyle = {
+  hMax: (px, py) => (py < 345 && px > 690 ? 62 : px < 230 && py < 150 ? 70 : 0),
+  top: (px, py) => (py < 345 && px > 690 ? '#d8a862' : GAL_GROUND[Math.min(127, Math.floor(py / 8))]?.[Math.min(191, Math.floor(px / 8))] === 'g' ? '#6aa63c' : '#9a9286'),
+  side: (px, py, band) => (py < 345 && px > 690 ? (band ? '#b5743c' : '#a3652f') : band ? '#8c7f6c' : '#7c705f'),
+};
+function rockTerrain(W = G3_W, H = G3_H, solid: (cx: number, cy: number) => boolean = (cx, cy) => GAL_ROCK[cy][cx] === '#', st: RockStyle = GAL_STYLE) {
+  const G = 4, nx = W / G + 1, ny = H / G + 1;
+  const CW = W / 16, CH = H / 16;
   const isRock = (x: number, y: number) => {
     const cx = Math.floor((x * G) / 16), cy = Math.floor((y * G) / 16);
-    const c = (xx: number, yy: number) => (xx < 0 || yy < 0 || xx >= 96 || yy >= 64 ? 0 : GAL_ROCK[yy][xx] === '#' ? 1 : 0);
+    const c = (xx: number, yy: number) => (xx < 0 || yy < 0 || xx >= CW || yy >= CH ? 0 : solid(xx, yy) ? 1 : 0);
     // um nó é rocha se todas as células que o tocam forem rocha (assim a rocha fica dentro do bloqueio)
     const ex = (x * G) % 16 === 0, ey = (y * G) % 16 === 0;
     let v = c(cx, cy);
@@ -539,8 +550,7 @@ function rockTerrain() {
     if (x < nx - 1 && y < ny - 1) dA[i] = Math.min(dA[i], dA[i + nx + 1] + 1.4);
     if (x > 0 && y < ny - 1) dA[i] = Math.min(dA[i], dA[i + nx - 1] + 1.4);
   }
-  const desert = (px: number, py: number) => py < 345 && px > 690;
-  const hMax = (px: number, py: number) => (desert(px, py) ? 62 : px < 230 && py < 150 ? 70 : 0);
+  const hMax = st.hMax;
   const Hh = new Float32Array(nx * ny);
   for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
     const i = y * nx + x;
@@ -548,14 +558,14 @@ function rockTerrain() {
     const px = x * G, py = y * G;
     // altura na tela (px): a face norte sobe devagar para a rocha nunca sair da área bloqueada
     let h = Math.min(hMax(px, py), (dN[i] - 1) * G * 0.85, (dS[i] - 1) * G * 3.2, (dA[i] - 0.5) * G * 2.4);
-    h += (fbm(px * 0.06, py * 0.06) - 0.5) * 10 * Math.min(1, h / 12);
+    if (!st.flatTop) h += (fbm(px * 0.06, py * 0.06) - 0.5) * 10 * Math.min(1, h / 12);
     Hh[i] = Math.max(0, Math.min(h, (dN[i] - 1) * G * 0.9));
   }
   const pos: number[] = [], col: number[] = [];
   const vtx = (x: number, y: number) => {
     const i = y * nx + x;
     const h = Hh[i];
-    const j = h > 0 ? 1.2 : 0;
+    const j = h > 0 ? st.jitter ?? 1.2 : 0;
     const px = x * G + (hash(x, y) - 0.5) * 2 * j, py = y * G + (hash(y, x) - 0.5) * 2 * j;
     return [px, h * S + 0.4, py * S, h] as const;
   };
@@ -568,15 +578,13 @@ function rockTerrain() {
       const v1 = new THREE.Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]), v2 = new THREE.Vector3(r[0] - p[0], r[1] - p[1], r[2] - p[2]);
       const n = v1.cross(v2).normalize();
       const px = (p[0] + q[0] + r[0]) / 3, py = (p[2] + q[2] + r[2]) / 3 / S, hh = (p[3] + q[3] + r[3]) / 3;
-      const des = desert(px, py);
       const k = 0.92 + hash(Math.floor(px / 3), Math.floor(py / 3)) * 0.16;
       if (n.y > 0.8 && hh > 3) {
-        const grass = !des && GAL_GROUND[Math.min(127, Math.floor(py / 8))]?.[Math.min(191, Math.floor(px / 8))] === 'g';
-        cTop.set(des ? '#d8a862' : grass ? '#6aa63c' : '#9a9286').multiplyScalar(k);
+        cTop.set(st.top(px, py)).multiplyScalar(k);
         col.push(cTop.r, cTop.g, cTop.b, cTop.r, cTop.g, cTop.b, cTop.r, cTop.g, cTop.b);
       } else {
         const band = Math.floor(hh / 7 + fbm(px * 0.05, py * 0.05) * 2) % 2;
-        cSide.set(des ? (band ? '#b5743c' : '#a3652f') : band ? '#8c7f6c' : '#7c705f').multiplyScalar(k);
+        cSide.set(st.side(px, py, band)).multiplyScalar(k);
         col.push(cSide.r, cSide.g, cSide.b, cSide.r, cSide.g, cSide.b, cSide.r, cSide.g, cSide.b);
       }
       pos.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]);
@@ -768,7 +776,7 @@ function pine(cx: number, cy: number, r: number) {
 }
 
 /** Vegetação rasteira (tufos, flores, cogumelos e samambaias) numa malha só, no chão. */
-function groundCover() {
+function groundCover(CW = 192, CH = 128, kindAt: (cx: number, cy: number) => string = (cx, cy) => GAL_GROUND[cy][cx], rockAt: (cx: number, cy: number) => boolean = (cx, cy) => GAL_ROCK[cy >> 1][cx >> 1] === '#') {
   const parts: THREE.BufferGeometry[] = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   const add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, h: number, rx = 0, rz = 0, ry = 0, sc = 1) => {
@@ -788,10 +796,10 @@ function groundCover() {
   const flower = new THREE.IcosahedronGeometry(1.4, 0);
   const cap = new THREE.SphereGeometry(2.4, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2);
   const stem = new THREE.CylinderGeometry(0.7, 0.9, 3, 5);
-  for (let cy = 0; cy < 128; cy++) for (let cx = 0; cx < 192; cx++) {
-    const k = GAL_GROUND[cy][cx];
+  for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CW; cx++) {
+    const k = kindAt(cx, cy);
     if (k !== 'g' && !(k === 's' && rnd() < 0.08)) continue;
-    if (GAL_ROCK[cy >> 1][cx >> 1] === '#') continue;
+    if (rockAt(cx, cy)) continue;
     const n = rnd();
     if (n > 0.55) continue;
     const x = cx * 8 + rnd() * 8, y = cy * 8 + rnd() * 8;
@@ -920,8 +928,8 @@ function buildScene() {
   decor.add(cave);
 }
 
-export async function buildGalileia3D(): Promise<Galileia3D> {
-  buildScene();
+/** Renderiza a cena montada (objs + decor) num fundo e em sprites; devolve a cobertura de silhueta por célula de 8 px. */
+async function renderScene(W: number, H: number, groundCanvas: HTMLCanvasElement, extras: THREE.Object3D[]) {
   const RS = G3_RS;
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -934,7 +942,7 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
   const hemi = new THREE.HemisphereLight(0xffeedd, 0x6a5a40, 1.3);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe2b8, 3.0);
-  const ctr = new THREE.Vector3(G3_W / 2, 0, (G3_H / 2) * S);
+  const ctr = new THREE.Vector3(W / 2, 0, (H / 2) * S);
   sun.position.copy(ctr).add(new THREE.Vector3(-520, 1000, -420));
   sun.target.position.copy(ctr);
   scene.add(sun, sun.target);
@@ -944,24 +952,23 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
   const maxTex = renderer.capabilities.maxTextureSize;
   sun.shadow.mapSize.set(Math.min(4096, maxTex), Math.min(4096, maxTex));
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
-  sc.left = -1250; sc.right = 1250; sc.top = 1250; sc.bottom = -1250; sc.near = 10; sc.far = 3200;
+  const ext = Math.max(W, H * S) * 0.85 + 200;
+  sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 10; sc.far = 3200 + ext;
   sc.updateProjectionMatrix();
   sc.layers.enableAll();
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.8;
 
-  // chão
-  const gtex = new THREE.CanvasTexture(paintGround());
+  const gtex = new THREE.CanvasTexture(groundCanvas);
   gtex.colorSpace = THREE.SRGBColorSpace;
   gtex.magFilter = THREE.NearestFilter;
   gtex.minFilter = THREE.LinearFilter;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(G3_W, G3_H * S), new THREE.MeshLambertMaterial({ map: gtex }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H * S), new THREE.MeshLambertMaterial({ map: gtex }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.copy(ctr);
   ground.receiveShadow = true;
   scene.add(ground);
-  const rocks = rockTerrain();
-  scene.add(rocks);
+  for (const e of extras) scene.add(e);
   scene.add(decor);
   decor.traverse((o) => o.layers.set(0));
   for (const o of objs) {
@@ -984,21 +991,21 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
 
   // fundo em blocos (chão + água + rochedos + decoração baixa)
   const bg = document.createElement('canvas');
-  bg.width = Math.round(G3_W * RS);
-  bg.height = Math.round(G3_H * RS);
+  bg.width = Math.round(W * RS);
+  bg.height = Math.round(H * RS);
   const bctx = bg.getContext('2d')!;
   cam.layers.set(0);
-  const TX = 2, TY = 2;
+  const TX = Math.ceil(W / 800), TY = Math.ceil(H / 640);
   for (let ty = 0; ty < TY; ty++) for (let tx = 0; tx < TX; tx++) {
-    const sx0 = (tx * G3_W) / TX, sy0 = (ty * G3_H) / TY;
-    view(sx0, sy0, sx0 + G3_W / TX, sy0 + G3_H / TY);
+    const sx0 = (tx * W) / TX, sy0 = (ty * H) / TY;
+    view(sx0, sy0, sx0 + W / TX, sy0 + H / TY);
     renderer.render(scene, cam);
     bctx.drawImage(canvas, Math.round(sx0 * RS), Math.round(sy0 * RS));
     await new Promise((r) => setTimeout(r, 0));
   }
 
   // cada objeto vira um sprite (renderizado sozinho, mas com as sombras de todos)
-  const cols = G3_W / G3_CELL, rows = G3_H / G3_CELL;
+  const cols = Math.ceil(W / G3_CELL), rows = Math.ceil(H / G3_CELL);
   const cover = new Float32Array(cols * rows);
   const sprites: G3Sprite[] = [];
   const bb = new THREE.Box3();
@@ -1020,7 +1027,7 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
     cv.height = h;
     const cx = cv.getContext('2d', { willReadFrequently: true })!;
     cx.drawImage(canvas, 0, 0);
-    sprites.push({ canvas: cv, x: sx0, y: sy0, w: sx1 - sx0, h: sy1 - sy0, depth: o.depth, kind: o.kind });
+    sprites.push({ canvas: cv, x: sx0, y: sy0, w: sx1 - sx0, h: sy1 - sy0, depth: o.depth, kind: o.kind, ref: o.ref });
     if (o.block) {
       const a = cx.getImageData(0, 0, w, h).data;
       for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
@@ -1033,9 +1040,13 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
   }
   renderer.dispose();
   renderer.forceContextLoss();
+  return { bg, sprites, cover, cols, rows, full: G3_CELL * RS * (G3_CELL * RS) };
+}
 
+export async function buildGalileia3D(): Promise<Galileia3D> {
+  buildScene();
+  const { bg, sprites, cover, cols, rows, full } = await renderScene(G3_W, G3_H, paintGround(), [rockTerrain()]);
   // colisão: silhueta dos objetos + rochedos + água (o píer fica livre)
-  const full = G3_CELL * RS * (G3_CELL * RS);
   const blocked = new Uint8Array(cols * rows);
   const water = new Uint8Array(cols * rows);
   const onPier = (x: number, y: number) => [[920, 742, 1070, 812], [866, 806, 1070, 868], [1060, 742, 1345, 784]].some(([a, b, c, d]) => x >= a && x < c && y >= b && y < d);
@@ -1049,4 +1060,330 @@ export async function buildGalileia3D(): Promise<Galileia3D> {
     if (isW && !onPier(px, py)) blocked[i] = 1;
   }
   return { bg, sprites, blocked, water, cols, rows, fall: { x0: 104, x1: 166, y0: 18, y1: 112 } };
+}
+
+// =====================================================================
+// Mapas procedurais (Marcos 6 a 16) em 3D: o mesmo motor da Galileia,
+// alimentado pela grade de blocos e pela lista de objetos do construtor.
+// =====================================================================
+
+export interface Proc3D {
+  bg: HTMLCanvasElement;
+  sprites: G3Sprite[];
+  blocked: Uint8Array;
+  water: Uint8Array;
+  cols: number;
+  rows: number;
+  /** índices de built.objects que viraram modelo 3D (o resto continua 2D) */
+  handled: number[];
+}
+
+const TILE_RGB: Record<string, number[]> = {
+  grass: [104, 166, 58], grass2: [96, 158, 54], dgrass: [78, 136, 48], darkgrass: [62, 112, 44], flowers: [100, 160, 56],
+  sand: [221, 190, 130], dirt: [168, 128, 86], stone: [200, 186, 156], marble: [232, 226, 212], rock: [146, 134, 116],
+  field: [190, 158, 92], soil: [124, 92, 56], mountain: [176, 150, 116], snow: [238, 240, 246], floor: [156, 122, 88],
+  cliff: [128, 110, 88], wall: [150, 130, 100], water: [60, 140, 190], deep: [40, 100, 160],
+};
+const CRISP = new Set(['stone', 'marble', 'floor', 'field', 'soil']);
+const GREEN = new Set(['grass', 'grass2', 'dgrass', 'darkgrass', 'flowers']);
+const isWaterT = (t: string) => t === 'water' || t === 'deep';
+
+function paintTiles(W: number, H: number, tile: (tx: number, ty: number) => string) {
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d')!;
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  const tw = W / 16, th = H / 16;
+  // distância (em blocos) até a margem, dentro da água
+  const wd = new Float32Array(tw * th).fill(99);
+  const q: number[] = [];
+  for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (!isWaterT(tile(x, y))) { wd[y * tw + x] = 0; q.push(x, y); }
+  for (let qi = 0; qi < q.length; qi += 2) {
+    const x = q[qi], y = q[qi + 1], v = wd[y * tw + x];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= tw || yy >= th || wd[yy * tw + xx] <= v + 1) continue;
+      wd[yy * tw + xx] = v + 1;
+      q.push(xx, yy);
+    }
+  }
+  const wdist = (px: number, py: number) => {
+    const fx = px / 16 - 0.5, fy = py / 16 - 0.5;
+    const x0 = Math.max(0, Math.min(tw - 2, Math.floor(fx))), y0 = Math.max(0, Math.min(th - 2, Math.floor(fy)));
+    const tx = Math.max(0, Math.min(1, fx - x0)), ty = Math.max(0, Math.min(1, fy - y0));
+    return (wd[y0 * tw + x0] * (1 - tx) + wd[y0 * tw + x0 + 1] * tx) * (1 - ty) + (wd[(y0 + 1) * tw + x0] * (1 - tx) + wd[(y0 + 1) * tw + x0 + 1] * tx) * ty;
+  };
+  const set = (i: number, r: number, g: number, b: number) => {
+    d[i] = Math.max(0, Math.min(255, r)); d[i + 1] = Math.max(0, Math.min(255, g)); d[i + 2] = Math.max(0, Math.min(255, b)); d[i + 3] = 255;
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    const base = tile(Math.floor(x / 16), Math.floor(y / 16));
+    let k = base;
+    if (!CRISP.has(base)) {
+      const wx = x + (vnoise(x * 0.06, y * 0.06) - 0.5) * 14, wy = y + (vnoise(x * 0.06 + 40, y * 0.06) - 0.5) * 14;
+      const kk = tile(Math.floor(wx / 16), Math.floor(wy / 16));
+      if (!CRISP.has(kk)) k = kk;
+    }
+    if (isWaterT(k) && isWaterT(base) || (isWaterT(base) && wdist(x, y) > 0.3)) {
+      const dist = wdist(x, y);
+      const t = Math.min(1, dist / 5);
+      let r = 94 - t * 64, g = 196 - t * 86, b = 214 - t * 44;
+      const rip = Math.sin(x * 0.3 + Math.sin(y * 0.21) * 2.5 + y * 0.08) + vnoise(x * 0.09, y * 0.3) * 1.6;
+      if (rip > 1.75) { r += 28; g += 30; b += 22; }
+      if (dist < 0.6) { const f = (0.6 - dist) * 1.4 * (0.6 + vnoise(x * 0.2, y * 0.2) * 0.8); r += f * 150; g += f * 70; b += f * 40; }
+      set(i, r, g, b);
+      continue;
+    }
+    if (isWaterT(k)) k = 'sand';
+    const c = TILE_RGB[k] ?? TILE_RGB.sand;
+    let r = c[0], g = c[1], b = c[2];
+    const n1 = fbm(x * 0.02, y * 0.02), dn = hash(x, y);
+    const v = (n1 - 0.5) * 30 + (dn - 0.5) * 14;
+    if (GREEN.has(k)) {
+      r += v * 0.7 - 8; g += v - 4; b += v * 0.4 - 6;
+      if (vnoise(x * 0.012 + 3, y * 0.012) > 0.62) { r -= 20; g -= 12; b -= 10; }
+      if (dn > 0.93) { r -= 30; g -= 34; b -= 20; } else if (dn < 0.05) { r += 24; g += 26; b += 10; }
+      const fl = hash(Math.floor(x / 3), Math.floor(y / 3));
+      if (fl > (k === 'flowers' ? 0.97 : 0.997)) { const fc = [[248, 244, 230], [200, 120, 216], [242, 200, 76], [232, 96, 74]][Math.floor(fl * 1000) % 4]; r = fc[0]; g = fc[1]; b = fc[2]; }
+    } else if (k === 'stone' || k === 'marble') {
+      const big = k === 'marble' ? 1.6 : 1;
+      const row = Math.floor(y / (11 * big)), off = row % 2 ? 7 * big : 0;
+      const col = Math.floor((x + off) / (15 * big));
+      const lx = (x + off) % (15 * big), ly = y % (11 * big);
+      const sv = (hash(col, row) - 0.5) * (k === 'marble' ? 12 : 26);
+      if (lx < 1 || ly < 1) { if (k === 'stone' && vnoise(x * 0.03, y * 0.03) > 0.55) { r = 96; g = 128; b = 62; } else { r -= 46; g -= 46; b -= 44; } }
+      else { r += sv + v * 0.3; g += sv + v * 0.3; b += sv * 0.9 + v * 0.25; if (lx < 2 || ly < 2) { r += 12; g += 12; b += 10; } }
+    } else if (k === 'floor') {
+      const plank = Math.floor(y / 6);
+      r += (hash(plank, Math.floor((x + plank * 13) / 40)) - 0.5) * 24; g = r * 0.78; b = r * 0.56;
+      if (y % 6 === 0) { r -= 30; g -= 26; b -= 20; }
+    } else if (k === 'field' || k === 'soil') {
+      const furrow = Math.sin(y * 0.8) > 0.4;
+      r += v * 0.6 + (furrow ? -18 : 6); g += v * 0.5 + (furrow ? -16 : 4); b += v * 0.4 + (furrow ? -12 : 2);
+      if (k === 'field' && hash(x >> 1, y >> 1) > 0.9) { r += 30; g += 26; b -= 10; }
+    } else if (k === 'snow') {
+      r += v * 0.3; g += v * 0.3; b += v * 0.2;
+    } else {
+      r += v; g += v * 0.9; b += v * 0.7;
+      if (dn > 0.975) { r -= 36; g -= 34; b -= 30; }
+    }
+    // borda escura da trilha junto da grama
+    if (!GREEN.has(k) && !CRISP.has(k)) {
+      const nb = [[6, 0], [-6, 0], [0, 6], [0, -6]].some(([dx, dy]) => GREEN.has(tile(Math.floor((x + dx) / 16), Math.floor((y + dy) / 16))));
+      if (nb) { r -= 16; g -= 18; b -= 16; }
+    }
+    set(i, r, g, b);
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
+function stoneBox(x: number, yf: number, w: number, dScr: number, hScr: number, color: string) {
+  return at(mottled(box(w, hScr * S, dScr * S), color, 0.06), x, (hScr * S) / 2, yf * S - (dScr * S) / 2);
+}
+function templeAt(cx: number, yf: number, W: number, Ht: number) {
+  const g = new THREE.Group();
+  const x0 = cx - W / 2, x1 = cx + W / 2;
+  const pod = Math.max(8, Ht * 0.08), colH = Ht * 0.42, ped = Ht * 0.16, depth = Ht - pod - colH - ped - 8;
+  g.add(stoneBox(cx, yf, W, Math.max(20, depth * 0.9) + 14, pod, '#cdb48a'));
+  for (let i = 0; i < 3; i++) decor.add(at(mottled(box(W * 0.4 - i * 8, (3 + i * 3) * S, 5 * S), '#d6c096', 0.05), cx, (1.5 + i * 1.5) * S, (yf + 14 - i * 5) * S - 2.5 * S));
+  const hf = yf - 14;
+  g.add(at(mottled(box(W - 14, colH * S, Math.max(16, depth) * S), '#e0cba0', 0.05), cx, pod * S + (colH * S) / 2, hf * S - (Math.max(16, depth) * S) / 2));
+  const nCol = Math.max(4, Math.round(W / 26));
+  for (let i = 0; i < nCol; i++) {
+    const x = x0 + 12 + (i * (W - 24)) / (nCol - 1);
+    g.add(at(mottled(new THREE.CylinderGeometry(4.5, 5.5, colH * S, 10, 3), '#efe0bc', 0.04), x, pod * S + (colH * S) / 2, (yf - 6) * S));
+  }
+  const top = pod * S + colH * S;
+  const zf = (yf - 2) * S, zb = (hf - Math.max(16, depth)) * S;
+  g.add(at(mottled(box(W, 8, zf - zb), '#d8c29a', 0.04), cx, top + 4, (zf + zb) / 2));
+  const tri = new THREE.Shape();
+  tri.moveTo(-W / 2, 0); tri.lineTo(W / 2, 0); tri.lineTo(0, ped * S); tri.closePath();
+  g.add(at(mottled(new THREE.ExtrudeGeometry(tri, { depth: zf - zb, bevelEnabled: false }), '#d9c49c', 0.05), cx, top + 8, zb));
+  g.add(at(mesh(new THREE.BoxGeometry(W * 0.12, colH * S * 0.7, 2), '#5a3a22'), cx, pod * S + colH * S * 0.35, hf * S + 1));
+  addObj(g, yf + 8, 'house');
+}
+function towerAt(cx: number, yf: number, W: number, Ht: number) {
+  const g = new THREE.Group();
+  const d = W * 0.7, h = Ht - d;
+  g.add(stoneBox(cx, yf, W, d, h, '#bfa880'));
+  for (let i = 0; i < 4; i++) for (const zz of [0, 1]) {
+    const x = cx - W / 2 + 4 + (i * (W - 8)) / 3;
+    g.add(at(mottled(box(7, 8, 6), '#c8b28a', 0.06), x, h * S + 4, (yf - (zz ? d - 3 : 3)) * S));
+  }
+  g.add(at(mesh(new THREE.BoxGeometry(W * 0.3, h * S * 0.35, 2), '#3a2a1a'), cx, h * S * 0.18, yf * S + 1));
+  g.add(at(mesh(new THREE.BoxGeometry(6, 10, 2), '#2a2018'), cx, h * S * 0.7, yf * S + 1));
+  addObj(g, yf, 'house');
+}
+function gateAt(cx: number, yf: number, W: number, Ht: number) {
+  const g = new THREE.Group();
+  const tw = W * 0.28, d = 22;
+  for (const sx of [-1, 1]) g.add(stoneBox(cx + sx * (W / 2 - tw / 2), yf, tw, d, Ht - d, '#bfa880'));
+  g.add(at(mottled(box(W - tw * 2 + 2, (Ht - d) * S * 0.3, d * S), '#c8b28a', 0.06), cx, (Ht - d) * S * 0.85, yf * S - (d * S) / 2));
+  for (let i = 0; i < 6; i++) g.add(at(mottled(box(6, 7, 6), '#c8b28a', 0.06), cx - W / 2 + 4 + (i * (W - 8)) / 5, (Ht - d) * S + 3.5, (yf - 3) * S));
+  addObj(g, yf, 'house');
+}
+function tentAt(cx: number, yf: number, W: number, Ht: number, v: number) {
+  const g = new THREE.Group();
+  const d = Ht * 0.45, h = Ht - d;
+  const tri = new THREE.Shape();
+  tri.moveTo(-W / 2, 0); tri.lineTo(W / 2, 0); tri.lineTo(0, h * S); tri.closePath();
+  const cloth = ['#8a5a3a', '#a8784a', '#6a4a3a', '#c8a878'][v % 4];
+  g.add(at(mottled(new THREE.ExtrudeGeometry(tri, { depth: d * S, bevelEnabled: false }), cloth, 0.1), cx, 0, (yf - d) * S));
+  const door = new THREE.Shape();
+  door.moveTo(-W * 0.14, 0); door.lineTo(W * 0.14, 0); door.lineTo(0, h * S * 0.55); door.closePath();
+  g.add(at(mesh(new THREE.ShapeGeometry(door), '#2a1a10'), cx, 0.5, yf * S + 0.6));
+  for (const sx of [-1, 1]) g.add(at(mesh(new THREE.CylinderGeometry(0.6, 0.6, 18, 3), '#5a3a22'), cx + sx * (W / 2 + 4), 6, yf * S + 4).rotateZ(sx * 0.6));
+  addObj(g, yf, 'tent');
+}
+function rocksAt(cx: number, yf: number, r: number, n: number, moss: boolean) {
+  const g = new THREE.Group();
+  const greys = ['#8f8a82', '#9a948a', '#7f7a72', '#a39c90'];
+  for (let i = 0; i < n; i++) {
+    const rad = i ? r * rr(0.45, 0.7) : r;
+    const b = mottled(new THREE.DodecahedronGeometry(rad, 1), greys[Math.floor(rnd() * 4)], 0.1, rad * 0.2);
+    b.scale.set(rr(0.9, 1.2), rr(0.65, 0.85), rr(0.8, 1));
+    const ox = i ? rr(-r, r) : 0, oy = i ? rr(-2, 3) : 0;
+    g.add(at(b, cx + ox, rad * 0.35, (yf - rad * 0.6 + oy) * S));
+    if (moss && rnd() < 0.6) {
+      const m = mottled(new THREE.SphereGeometry(rad * 0.75, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2.6), '#5d8f36', 0.15);
+      m.scale.set(1, 0.5, 0.9);
+      g.add(at(m, cx + ox, rad * 0.35 + rad * 0.4, (yf - rad * 0.6 + oy) * S));
+    }
+  }
+  addObj(g, yf, 'rock');
+}
+function tombAt(cx: number, yf: number) {
+  const g = new THREE.Group();
+  const rock = mottled(new THREE.DodecahedronGeometry(30, 1), '#9a9286', 0.1, 4);
+  rock.scale.set(1.2, 0.9, 0.7);
+  g.add(at(rock, cx, 20, (yf - 22) * S));
+  const arch = new THREE.Shape();
+  arch.moveTo(-9, 0); arch.lineTo(-9, 8); arch.absarc(0, 8, 9, Math.PI, 0, true); arch.lineTo(9, 0); arch.closePath();
+  g.add(at(mesh(new THREE.ShapeGeometry(arch), '#140c08'), cx, 0, (yf - 22) * S + 22 * 0.7 * 1.02));
+  addObj(g, yf, 'rock');
+}
+function smallObj(o: string, x: number, y: number, v: number) {
+  const g = new THREE.Group();
+  const z = y * S;
+  if (o === 'table') {
+    g.add(at(mottled(box(30, 3, 16), '#8a5e36', 0.1), x, 14, z - 10));
+    for (const dx of [-12, 12]) for (const dz of [-16, -4]) g.add(at(mesh(new THREE.BoxGeometry(2.5, 14, 2.5), '#5a3a22'), x + dx, 7, z + dz));
+    for (let i = 0; i < 3; i++) g.add(at(mesh(new THREE.CylinderGeometry(3, 2.5, 3, 7), ['#e8dcc0', '#b5703f', '#d9a441'][i]), x - 8 + i * 8, 17, z - 10));
+  } else if (o === 'bench') {
+    g.add(at(mottled(box(28, 3, 8), '#8a5e36', 0.1), x, 8, z - 5));
+    for (const dx of [-11, 11]) g.add(at(mesh(new THREE.BoxGeometry(3, 8, 6), '#5a3a22'), x + dx, 4, z - 5));
+  } else if (o === 'altar') {
+    g.add(at(mottled(box(26, 18, 18), '#cdbf9e', 0.06), x, 9, z - 10));
+    g.add(at(mottled(box(30, 3, 22), '#e0d4b4', 0.05), x, 19.5, z - 10));
+  } else if (o === 'pillar') {
+    g.add(at(mottled(new THREE.CylinderGeometry(6, 7, 60, 10, 4), '#efe0bc', 0.04), x, 30, z - 6));
+    g.add(at(mesh(new THREE.BoxGeometry(18, 5, 18), '#d6c096'), x, 2.5, z - 6));
+    g.add(at(mesh(new THREE.BoxGeometry(18, 5, 18), '#d6c096'), x, 61, z - 6));
+  } else if (o === 'cross') {
+    g.add(at(mottled(box(6, 70, 6), '#6a4a2c', 0.12), x, 35, z - 4));
+    g.add(at(mottled(box(40, 6, 6), '#6a4a2c', 0.12), x, 52, z - 4));
+  } else if (o === 'fence') {
+    for (const dx of [-14, 0, 14]) g.add(at(mesh(new THREE.BoxGeometry(3.5, 20, 3.5), '#7a5230'), x + dx, 10, z - 4));
+    for (const hy of [7, 15]) g.add(at(mesh(new THREE.BoxGeometry(32, 2.5, 2.5), '#8a6038'), x, hy, z - 4));
+  } else if (o === 'cairn') {
+    for (let i = 0; i < 4; i++) g.add(at(mottled(new THREE.DodecahedronGeometry(7 - i * 1.3, 0), '#9a948a', 0.1, 0.8), x + rr(-2, 2), 4 + i * 7, z - 8));
+  } else if (o === 'jar') {
+    g.add(amphora(x - 4, y, 1.1));
+    g.add(amphora(x + 6, y + 2, 0.8, '#a0603a'));
+  } else if (o === 'basket') {
+    g.add(at(mottled(new THREE.CylinderGeometry(8, 6, 9, 9, 2, true), '#c8a060', 0.12), x, 4.5, z - 6));
+    for (let i = 0; i < 5; i++) g.add(at(mesh(new THREE.IcosahedronGeometry(2.6, 0), ['#e8892e', '#d94a3a', '#7aa83a'][i % 3]), x + rr(-4, 4), 9, z - 6 + rr(-3, 3)));
+  } else if (o === 'crate') {
+    g.add(crate(x, y, 16));
+    if (v % 2) g.add(crate(x + 4, y - 4, 12));
+  } else return null;
+  return g;
+}
+
+const MODELED = new Set(['tree', 'olive', 'fig', 'mustard', 'palm', 'bush', 'deadtree', 'rock', 'bigrock', 'house', 'temple', 'tower', 'gate', 'well', 'stall', 'tent', 'tomb',
+  'table', 'bench', 'altar', 'pillar', 'cross', 'fence', 'cairn', 'jar', 'basket', 'crate', 'sign', 'boat', 'net']);
+
+export async function buildProc3D(built: BuiltMap, n: number): Promise<Proc3D> {
+  seed = 1000 + n * 77;
+  objs.length = 0;
+  decor.clear();
+  const W = built.w * 16, H = built.h * 16;
+  const tile = (tx: number, ty: number) => built.grid[Math.max(0, Math.min(built.h - 1, ty))][Math.max(0, Math.min(built.w - 1, tx))];
+  const handled: number[] = [];
+  const OLIVE = ['#7a8a5a', '#8a9a68', '#6a7a4c', '#94a674', '#76865a'];
+  const FIG = ['#3f7a2a', '#4a8a30', '#356a24', '#56963a', '#2f6022'];
+  const MUST = ['#8aa83a', '#9ab848', '#7a9830', '#a8c060', '#6a8a2a'];
+  built.objects.forEach((o, i) => {
+    if (!MODELED.has(o.o)) return;
+    const x = (o.x + 0.5) * 16, y = (o.y + 1) * 16;
+    curRef = i;
+    const before = objs.length;
+    switch (o.o) {
+      case 'tree': {
+        const r = 21 + (o.v % 3) * 2;
+        if (o.v % 4 === 0) pine(x, y - 0.95 * r, r);
+        else tree(x, y - 0.95 * r, r);
+        break;
+      }
+      case 'olive': tree(x, y - 0.95 * 19, 19, OLIVE); break;
+      case 'fig': tree(x, y - 0.95 * 22, 22, FIG); break;
+      case 'mustard': tree(x, y - 0.95 * 20, 20, MUST); break;
+      case 'palm': palm(x, y - 2.25 * 15, 15); break;
+      case 'bush': bush(x, y - 0.55 * 11, 11, o.v % 3 === 0); break;
+      case 'deadtree': deadTree(x, y, 0.9); break;
+      case 'rock': rocksAt(x, y, 8, 1 + (o.v % 2), GREEN.has(tile(o.x, o.y))); break;
+      case 'bigrock': rocksAt(x, y, 15, 3, GREEN.has(tile(o.x, o.y))); break;
+      case 'house': {
+        const w = (o.w ?? 6) * 16, ht = (o.h ?? 4) * 16;
+        const yf = y - 4, d = ht * 0.42, h = ht * 0.58;
+        const x0 = x - w / 2 + 2, x1 = x + w / 2 - 2;
+        house(x0, x1, yf, d, h, { door: x + (o.v % 2 ? w * 0.18 : -w * 0.18), win: [x0 + w * 0.18, x1 - w * 0.18].filter((wx) => Math.abs(wx - (x + (o.v % 2 ? w * 0.18 : -w * 0.18))) > 16), color: ADOBE[o.v % ADOBE.length] });
+        break;
+      }
+      case 'temple': templeAt(x, y - 6, (o.w ?? 8) * 16, (o.h ?? 6) * 16); break;
+      case 'tower': towerAt(x, y - 2, (o.w ?? 2) * 16 + 8, (o.h ?? 5) * 16); break;
+      case 'gate': gateAt(x, y - 2, (o.w ?? 5) * 16, (o.h ?? 4) * 16); break;
+      case 'well': well(x, y - 12, 0.55); break;
+      case 'stall': stall(x - 22, x + 22, y - 2, 18, 34, ['#3a6aa8', '#c0392b', '#c86a2a', '#6a8a3a'][o.v % 4], '#f2ead8'); break;
+      case 'tent': tentAt(x, y - 2, (o.w ?? 3) * 16, (o.h ?? 3) * 16, o.v); break;
+      case 'tomb': tombAt(x, y - 2); break;
+      case 'sign': sign(x, y - 2); break;
+      case 'boat': boat(x - 38, x + 38, y - 8, o.v % 2 === 0); break;
+      case 'net': netRack(x - 22, x + 22, y - 2); break;
+      default: {
+        const g = smallObj(o.o, x, y, o.v);
+        if (g) addObj(g, y, o.o, o.solid);
+      }
+    }
+    // obstáculos que o construtor marcou como passáveis continuam passáveis
+    for (let k = before; k < objs.length; k++) if (!o.solid) objs[k].block = false;
+    if (objs.length > before) handled.push(i);
+    curRef = undefined;
+  });
+  // penhascos e muros: rocha/pedra em 3D dentro dos blocos sólidos
+  const solidT = (cx: number, cy: number) => { const t = tile(cx, cy); return t === 'cliff' || t === 'wall'; };
+  const style: RockStyle = {
+    hMax: (px, py) => (tile(Math.floor(px / 16), Math.floor(py / 16)) === 'wall' ? 34 : 44),
+    top: (px, py) => {
+      const t = tile(Math.floor(px / 16), Math.floor(py / 16));
+      if (t === 'wall') return '#d2bf98';
+      const below = tile(Math.floor(px / 16), Math.floor(py / 16) - 2);
+      return GREEN.has(below) ? '#6aa63c' : below === 'snow' ? '#eef0f4' : '#a8987c';
+    },
+    side: (px, py, band) => (tile(Math.floor(px / 16), Math.floor(py / 16)) === 'wall' ? (band ? '#b8a27a' : '#a88f68') : band ? '#8c7f6c' : '#7c705f'),
+  };
+  groundCover(W / 8, H / 8, (cx, cy) => { const t = tile(cx >> 1, cy >> 1); return GREEN.has(t) ? 'g' : t === 'sand' || t === 'dirt' || t === 'mountain' ? 's' : 'x'; }, (cx, cy) => solidT(cx >> 1, cy >> 1));
+  const { bg, sprites, cover, cols, rows, full } = await renderScene(W, H, paintTiles(W, H, tile), [rockTerrain(W, H, solidT, style)]);
+  const blocked = new Uint8Array(cols * rows);
+  const water = new Uint8Array(cols * rows);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const i = y * cols + x;
+    if (cover[i] > full * 0.4) blocked[i] = 1;
+    if (isWaterT(tile(x >> 1, y >> 1))) water[i] = 1;
+  }
+  return { bg, sprites, blocked, water, cols, rows, handled };
 }

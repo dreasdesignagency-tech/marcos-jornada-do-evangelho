@@ -27,8 +27,9 @@ export function continueChapter() {
 export default function Title() {
   const s = useStore();
   const [confirm, setConfirm] = useState(false);
+  // menu sem música (pedido do jogador): para qualquer trilha que estivesse tocando
   useEffect(() => {
-    music('pastoral');
+    music(null);
     // ao voltar ao menu: encerra a sessão DEV (save de testes descartado, progresso normal de volta)
     if (__ENABLE_DEV_TOOLS__) store.endDevSession();
   }, []);
@@ -36,7 +37,6 @@ export default function Title() {
   const go = (screen: any) => {
     sfx('select');
     unlockAudio();
-    music('pastoral');
     store.setUi({ screen });
   };
   const items: { label: string; act: () => void; disabled?: boolean; gold?: boolean }[] = [

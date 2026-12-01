@@ -13,7 +13,7 @@ import { OBJ_GLOW, NEON_COLORS, drawDrone } from '../gfx/procgenReal';
 import { music, sfx, bleat, waterAmbience } from '../../audio/audio';
 import { Actor, type MoveMode } from '../systems/Actor';
 import { input } from '../../core/input';
-import type { Galileia3D } from '../gfx/galileia3d';
+import type { Galileia3D, Proc3D } from '../gfx/galileia3d';
 import { spawnAmbient } from '../systems/ambient';
 import { FIRE as ANIM_FIRE } from '../gfx/galileiaAnim';
 
@@ -27,6 +27,8 @@ const JUMP_COST = 0.06;
 // Galileia em 3D: montada uma vez (Three.js) e reaproveitada nos capítulos 1 a 5.
 let gal3d: Galileia3D | null = null;
 let gal3dP: Promise<Galileia3D> | null = null;
+// Capítulos 6 a 16 em 3D: guarda só o último mapa montado (memória do celular)
+let proc3d: { n: number; g: Proc3D; built: BuiltMap } | null = null;
 const G3_RS = 1.5, G3_W = 1536, G3_H = 1024;
 const TOUCH = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 import { buildMap, clearAround, type BuiltMap } from '../maps/builder';
@@ -227,11 +229,32 @@ export class WorldScene extends Phaser.Scene {
       });
       return;
     }
+    if (this.use3DProc && proc3d?.n !== this.def.n) {
+      this.loading3d = true;
+      const n = this.def.n;
+      const t = this.add.text(this.scale.width / 2, this.scale.height / 2, 'Montando o cenário em 3D…', { fontFamily: '"Press Start 2P", monospace', fontSize: '12px', color: '#f2e4c0' }).setOrigin(0.5).setScrollFactor(0);
+      this.tweens.add({ targets: t, alpha: 0.4, yoyo: true, repeat: -1, duration: 600 });
+      const built = this.prepareBuilt();
+      import('../gfx/galileia3d').then((m) => m.buildProc3D(built, n)).then((g) => {
+        if (proc3d) {
+          const old = `p3_${proc3d.n}`;
+          if (this.textures.exists(old + '_bg')) this.textures.remove(old + '_bg');
+          proc3d.g.sprites.forEach((_, i) => this.textures.exists(old + '_s' + i) && this.textures.remove(old + '_s' + i));
+        }
+        proc3d = { n, g, built };
+        if (this.sys.isActive() && this.def.n === n) this.scene.restart({ chapter: n });
+      }).catch((e) => {
+        console.error(e);
+        t.setText('Não deu para montar o cenário 3D. Recarregue a página.');
+      });
+      return;
+    }
     this.loading3d = false;
     this.makeTextures();
     this.walls = this.physics.add.staticGroup();
     if (this.def.map.kind === 'ref') this.buildRef();
     else this.buildProc();
+
     // COLISÃO: a área explorável é o mapa; o jogador não sai dele (world bounds).
     this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
     // VISUAL: margem decorativa em volta (floresta, penhasco, água ou muralha),
@@ -642,31 +665,31 @@ export class WorldScene extends Phaser.Scene {
   }
 
   // ---------------- MAPAS ----------------
-  buildRef() {
-    const g = gal3d!;
-    this.cellW = 32 * MS;
+  /**
+   * Coloca um mapa renderizado em 3D: fundo, modelos com profundidade, colisão pela silhueta
+   * (células de 8 px do mapa) e brilhos animados na água. Devolve os sprites (na ordem de g.sprites).
+   */
+  place3D(g: { bg: HTMLCanvasElement; sprites: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number; depth: number; kind: string }[]; blocked: Uint8Array; water: Uint8Array; cols: number; rows: number }, key: string, waterSound: boolean) {
     const sc = MS / G3_RS;
     const LIN = Phaser.Textures.FilterMode.LINEAR;
-    if (!this.textures.exists('g3_bg')) {
-      this.textures.addCanvas('g3_bg', g.bg)!.setFilter(LIN);
-      g.sprites.forEach((sp, i) => this.textures.addCanvas('g3_s' + i, sp.canvas)!.setFilter(LIN));
+    if (!this.textures.exists(key + '_bg')) {
+      this.textures.addCanvas(key + '_bg', g.bg)!.setFilter(LIN);
+      g.sprites.forEach((sp, i) => this.textures.addCanvas(key + '_s' + i, sp.canvas)!.setFilter(LIN));
     }
-    this.add.image(0, 0, 'g3_bg').setOrigin(0).setScale(sc).setDepth(-10000);
-    this.worldW = G3_W * MS;
-    this.worldH = G3_H * MS;
+    this.add.image(0, 0, key + '_bg').setOrigin(0).setScale(sc).setDepth(-10000);
     // modelos 3D: cada um com a sua profundidade (o jogador passa na frente ou atrás de verdade)
-    g.sprites.forEach((sp, i) => {
-      const img = this.add.image((sp.x + sp.w / 2) * MS, (sp.y + sp.h) * MS, 'g3_s' + i).setOrigin(0.5, 1).setScale(sc).setDepth(sp.depth * MS);
+    const imgs = g.sprites.map((sp, i) => {
+      const img = this.add.image((sp.x + sp.w / 2) * MS, (sp.y + sp.h) * MS, key + '_s' + i).setOrigin(0.5, 1).setScale(sc).setDepth(sp.depth * MS);
       if (sp.kind === 'tree' || sp.kind === 'palm')
         this.tweens.add({ targets: img, angle: { from: -0.5, to: 0.5 }, yoyo: true, repeat: -1, duration: 1800 + Math.random() * 1400, ease: 'Sine.inOut', delay: Math.random() * 1000 });
       if (sp.kind === 'boat') {
         this.tweens.add({ targets: img, y: img.y + 3, yoyo: true, repeat: -1, duration: 1500 + Math.random() * 600, ease: 'Sine.inOut' });
         this.tweens.add({ targets: img, angle: { from: -1.2, to: 1.2 }, yoyo: true, repeat: -1, duration: 2300 + Math.random() * 600, ease: 'Sine.inOut' });
       }
+      return img;
     });
-    // som de água: células de 24 px (cada célula de 8 px do mapa vale 12 px no mundo)
-    for (let i = 0; i < g.water.length; i++) if (g.water[i]) this.waterCells.add(`${(i % g.cols) >> 1},${Math.floor(i / g.cols) >> 1}`);
-    // colisão: silhueta dos modelos + rochedos + água, unida em retângulos
+    if (waterSound) for (let i = 0; i < g.water.length; i++) if (g.water[i]) this.waterCells.add(`${(i % g.cols) >> 1},${Math.floor(i / g.cols) >> 1}`);
+    // colisão: silhueta dos modelos, unida em retângulos
     const cw = 8 * MS, { cols, rows, blocked } = g;
     const used = new Uint8Array(cols * rows);
     for (let y = 0; y < rows; y++)
@@ -682,7 +705,7 @@ export class WorldScene extends Phaser.Scene {
         for (let yy = y; yy < y + h; yy++) for (let i = 0; i < w; i++) used[yy * cols + x + i] = 1;
         this.walls.add(this.add.zone((x + w / 2) * cw, (y + h / 2) * cw, w * cw, h * cw));
       }
-    // água viva: brilhos e ondinhas
+    // água viva: brilhos
     if (!this.textures.exists('g3_glint')) {
       const c = this.textures.createCanvas('g3_glint', 10, 2)!;
       const x = c.getContext();
@@ -703,15 +726,28 @@ export class WorldScene extends Phaser.Scene {
     }
     const wc: number[] = [];
     for (let i = 0; i < g.water.length; i++) if (g.water[i]) wc.push(i);
-    const place = (o: Phaser.GameObjects.Image) => {
-      const i = wc[Math.floor(Math.random() * wc.length)];
-      o.setPosition(((i % cols) * 8 + Math.random() * 8) * MS, (Math.floor(i / cols) * 8 + Math.random() * 8) * MS);
-    };
-    for (let k = 0; k < (TOUCH ? 40 : 70); k++) {
-      const o = this.add.image(0, 0, 'g3_glint').setDepth(-9500).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setScale(MS * (0.6 + Math.random() * 0.8), MS);
-      place(o);
-      this.tweens.add({ targets: o, alpha: { from: 0, to: 0.85 }, x: '+=' + 6 * MS, yoyo: true, repeat: -1, duration: 700 + Math.random() * 900, delay: Math.random() * 2500, onRepeat: () => place(o) });
+    if (wc.length) {
+      const place = (o: Phaser.GameObjects.Image) => {
+        const i = wc[Math.floor(Math.random() * wc.length)];
+        o.setPosition(((i % cols) * 8 + Math.random() * 8) * MS, (Math.floor(i / cols) * 8 + Math.random() * 8) * MS);
+      };
+      const n = Math.min(TOUCH ? 40 : 70, Math.ceil(wc.length / 12));
+      for (let k = 0; k < n; k++) {
+        const o = this.add.image(0, 0, 'g3_glint').setDepth(-9500).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setScale(MS * (0.6 + Math.random() * 0.8), MS);
+        place(o);
+        this.tweens.add({ targets: o, alpha: { from: 0, to: 0.85 }, x: '+=' + 6 * MS, yoyo: true, repeat: -1, duration: 700 + Math.random() * 900, delay: Math.random() * 2500, onRepeat: () => place(o) });
+      }
     }
+    return imgs;
+  }
+
+  buildRef() {
+    const g = gal3d!;
+    this.cellW = 32 * MS;
+    const sc = MS / G3_RS;
+    this.worldW = G3_W * MS;
+    this.worldH = G3_H * MS;
+    this.place3D(g, 'g3', true);
     const fl = g.fall;
     this.fall = this.add.tileSprite(fl.x0 * MS, fl.y0 * MS, (fl.x1 - fl.x0) * MS, (fl.y1 - fl.y0) * MS, 'g3_fall').setOrigin(0).setDepth(-9800).setAlpha(0.92);
     for (let k = 0; k < 10; k++) {
@@ -729,9 +765,14 @@ export class WorldScene extends Phaser.Scene {
     }).setDepth(ANIM_FIRE.y * MS + 40);
   }
 
-  buildProc() {
+  /** Capítulos bíblicos com mapa procedural ganham cenário em 3D. */
+  get use3DProc() {
+    return this.def.map.kind === 'proc' && !this.def.story && this.def.n >= 6 && this.def.n <= 16;
+  }
+
+  /** Monta a grade e os objetos do mapa procedural (determinístico). */
+  prepareBuilt(): BuiltMap {
     const map = this.def.map as Extract<ChapterDef['map'], { kind: 'proc' }>;
-    this.cellW = T * MS;
     // mantém livres as posições importantes
     const keep: [number, number][] = [this.def.spawn, ...this.def.npcs.map((n) => n.at), ...this.def.scrolls.map((s) => s.at)];
     this.def.steps.forEach((s) => s.at && keep.push(s.at));
@@ -756,6 +797,14 @@ export class WorldScene extends Phaser.Scene {
     const protectedObjs = built.objects.filter((o) => near(o, useAts) || near(o, (this.def.story?.props ?? []).map((p) => p.at)));
     clearAround(built, keep.filter((k) => !useAts.some((u) => u === k) && !(this.def.story?.props ?? []).some((p) => p.at === k)), 1.5);
     for (const o of protectedObjs) if (!built.objects.includes(o)) built.objects.push(o);
+    return built;
+  }
+
+  buildProc() {
+    const map = this.def.map as Extract<ChapterDef['map'], { kind: 'proc' }>;
+    this.cellW = T * MS;
+    const p3 = this.use3DProc && proc3d?.n === this.def.n ? proc3d : null;
+    const built = p3 ? p3.built : this.prepareBuilt();
     this.built = built;
     if (!this.textures.exists('tileset')) this.textures.addCanvas('tileset', buildTileset());
     const data: number[][] = [];
@@ -787,7 +836,15 @@ export class WorldScene extends Phaser.Scene {
     this.layer.setCollision(solid);
     this.worldW = built.w * T * MS;
     this.worldH = built.h * T * MS;
-    for (const o of built.objects) {
+    // cenário 3D: o tilemap fica invisível (só colisão) e os objetos viram modelos
+    const imgs3d = p3 ? this.place3D(p3.g, `p3_${this.def.n}`, false) : [];
+    if (p3) this.layer.setVisible(false);
+    for (const [oi, o] of built.objects.entries()) {
+      if (p3 && p3.g.handled.includes(oi)) {
+        const si = p3.g.sprites.findIndex((sp) => (sp as { ref?: number }).ref === oi);
+        if (si >= 0) this.placed.push({ cx: o.x, cy: o.y, o: o.o, img: imgs3d[si] });
+        continue;
+      }
       const x = (o.x + 0.5) * this.cellW, y = (o.y + 1) * this.cellW;
       const flat = ['flower', 'stairs', 'reeds', 'cables', 'hatch', 'backpack', 'emblem'].includes(o.o);
       const img = this.placeObj(o.o, x, y, { v: o.v, w: o.w, h: o.h, solid: o.solid, flat });
@@ -796,8 +853,8 @@ export class WorldScene extends Phaser.Scene {
       if (o.o === 'lamp') this.glows.push({ x, y: y - 20, r: 90 });
       if (o.o === 'stone') img.setData('stone', true).setName('tombstone');
     }
-    // animação da água
-    this.time.addEvent({
+    // animação da água (só no tilemap 2D)
+    if (!p3) this.time.addEvent({
       delay: 380, loop: true, callback: () => {
         this.waterFrame = (this.waterFrame + 1) % 3;
         for (const t of this.waterTiles) this.layer!.putTileAt(waterIndex(t.deep, this.waterFrame, t.edge), t.x, t.y);
