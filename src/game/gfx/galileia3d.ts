@@ -8,6 +8,23 @@ import type { BuiltMap } from '../maps/builder';
 import { GAL_GROUND, GAL_ROCK } from '../maps/galileia3dData';
 import { TREES, PALMS, BUSHES, FIRE } from './galileiaAnim';
 
+// acesso mais fácil à cidade: abre corredores sem pedras nas entradas da praça (px do mapa)
+const OPEN_PATHS: [number, number, number, number][] = [
+  [380, 392, 720, 500], // entrada oeste (alto)
+  [372, 560, 720, 700], // entrada oeste (baixo, pelo caminho de terra)
+  [600, 300, 800, 420], // do deserto para a praça (noroeste)
+  [960, 320, 1120, 420], // do deserto para a praça (norte)
+];
+for (let cy = 0; cy < GAL_ROCK.length; cy++) {
+  let row = GAL_ROCK[cy];
+  for (const [x0, y0, x1, y1] of OPEN_PATHS) {
+    if (cy * 16 + 8 < y0 || cy * 16 + 8 > y1) continue;
+    const a = Math.max(0, Math.floor(x0 / 16)), b = Math.min(row.length, Math.ceil(x1 / 16));
+    row = row.slice(0, a) + '.'.repeat(Math.max(0, b - a)) + row.slice(b);
+  }
+  GAL_ROCK[cy] = row;
+}
+
 export const G3_W = 1536, G3_H = 1024; // tamanho do mapa em "pixels de tela" (mesmo do mapa antigo)
 export const G3_RS = 1.5; // resolução da renderização por pixel do mapa
 export const G3_CELL = 8; // grade de colisão (px do mapa)
@@ -843,6 +860,60 @@ function groundCover(CW = 192, CH = 128, kindAt: (cx: number, cy: number) => str
 }
 
 // ---------------- cena completa ----------------
+/** Cavalo parado (cabeça para o lado `dir`: 1 direita, -1 esquerda). */
+function horse(x: number, yf: number, dir = 1, coat = '#7a4a2a', block = true) {
+  const g = new THREE.Group();
+  const z = (yf - 5) * S;
+  const body = mottled(new THREE.SphereGeometry(1, 12, 8), coat, 0.06);
+  body.scale.set(15, 7.5, 6.5);
+  g.add(at(body, x, 21, z));
+  for (const [dx, dz] of [[-10, -3], [-9, 3], [9, -3], [10, 3]]) g.add(at(mottled(new THREE.CylinderGeometry(1.5, 1.2, 16, 6), coat, 0.06), x + dx * dir, 8, z + dz));
+  for (const [dx, dz] of [[-10, -3], [-9, 3], [9, -3], [10, 3]]) g.add(at(mesh(new THREE.CylinderGeometry(1.4, 1.6, 2, 6), '#2a1e16'), x + dx * dir, 1, z + dz));
+  const neck = mottled(new THREE.CylinderGeometry(3, 4.2, 14, 8), coat, 0.06);
+  neck.rotation.z = -0.75 * dir;
+  g.add(at(neck, x + 15 * dir, 30, z));
+  const head = mottled(new THREE.BoxGeometry(11, 5, 5), coat, 0.06);
+  head.rotation.z = -0.45 * dir;
+  g.add(at(head, x + 23 * dir, 34, z));
+  g.add(at(mesh(new THREE.BoxGeometry(2, 4, 1.5), coat), x + 18 * dir, 40, z - 1.5));
+  g.add(at(mesh(new THREE.BoxGeometry(2, 4, 1.5), coat), x + 18 * dir, 40, z + 1.5));
+  const mane = mesh(new THREE.BoxGeometry(12, 3, 2), '#2a1a12');
+  mane.rotation.z = -0.75 * dir;
+  g.add(at(mane, x + 13 * dir, 34, z));
+  const tail = mesh(new THREE.CylinderGeometry(1.8, 0.6, 13, 6), '#2a1a12');
+  tail.rotation.z = 0.35 * dir;
+  g.add(at(tail, x - 16 * dir, 17, z));
+  addObj(g, yf, 'horse', block);
+  return g;
+}
+/** Carroça de madeira com carga, atrelada a um cavalo. */
+function cart(x: number, yf: number, dir = 1, coat = '#7a4a2a') {
+  const g = new THREE.Group();
+  const z = (yf - 8) * S;
+  g.add(at(mottled(box(34, 4, 18 * S), '#8a5a32', 0.1), x, 13, z));
+  for (const dz of [-9 * S, 9 * S]) g.add(at(mottled(box(34, 6, 1.4), '#7a4a28', 0.1), x, 18, z + dz));
+  g.add(at(mottled(box(1.4, 6, 18 * S), '#7a4a28', 0.1), x - 17 * dir, 18, z));
+  for (const dz of [-10.5 * S, 10.5 * S]) {
+    const w = mottled(new THREE.CylinderGeometry(9, 9, 2, 14), '#5a3a20', 0.08);
+    w.rotation.x = Math.PI / 2;
+    g.add(at(w, x - 2 * dir, 9, z + dz));
+    const hub = mesh(new THREE.CylinderGeometry(2, 2, 2.6, 8), '#3a2614');
+    hub.rotation.x = Math.PI / 2;
+    g.add(at(hub, x - 2 * dir, 9, z + dz));
+  }
+  // varais até o cavalo
+  for (const dz of [-5, 5]) {
+    const sh = mesh(new THREE.CylinderGeometry(0.8, 0.8, 26, 6), '#6a4424');
+    sh.rotation.z = Math.PI / 2 - 0.12 * dir;
+    g.add(at(sh, x + 28 * dir, 16, z + dz));
+  }
+  // carga: sacos e jarros
+  for (let k = 0; k < 4; k++) g.add(at(mottled(new THREE.SphereGeometry(5, 8, 6), ['#d8c8a0', '#c8b48a', '#e0d0a8'][k % 3], 0.08), x - 10 * dir + k * 6 * dir, 19, z + (k % 2 ? 3 : -3)));
+  g.add(at(amphora(0, 0, 0.8), x + 8 * dir, 15, z + 0.5));
+  addObj(g, yf, 'cart');
+  horse(x + 46 * dir, yf - 1, dir, coat);
+}
+
 function buildScene() {
   seed = 7;
   objs.length = 0;
@@ -912,6 +983,12 @@ function buildScene() {
   for (const [x0, y0, x1, y1] of [[253, 272, 385, 354], [138, 304, 216, 386], [104, 164, 133, 196], [675, 928, 703, 986], [1470, 752, 1536, 802]]) reeds(x0, y0, x1, y1);
   steps(228, 316, 760, 800, 4);
   boulders();
+  // cavalos e carroças (estrada e praça) e cavalos pastando no campo
+  cart(330, 590, 1, '#7a4a2a');
+  cart(1240, 600, -1, '#d8d0c0');
+  horse(200, 600, 1, '#5a3a22');
+  horse(250, 640, -1, '#e8e0d0');
+  horse(150, 880, 1, '#2a2220');
   groundCover();
   pier();
   boat(1050, 1230, 862, true);

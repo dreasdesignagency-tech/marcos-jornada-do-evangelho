@@ -733,6 +733,7 @@ export class WorldScene extends Phaser.Scene {
       const img = this.add.image((sp.x + sp.w / 2) * MS, (sp.y + sp.h) * MS, key + '_s' + i).setOrigin(0.5, 1).setScale(sc).setDepth(sp.depth * MS);
       if (sp.kind === 'tree' || sp.kind === 'palm')
         this.tweens.add({ targets: img, angle: { from: -0.5, to: 0.5 }, yoyo: true, repeat: -1, duration: 1800 + Math.random() * 1400, ease: 'Sine.inOut', delay: Math.random() * 1000 });
+      if (sp.kind === 'horse') this.tweens.add({ targets: img, y: img.y - 1, yoyo: true, repeat: -1, duration: 1400 + Math.random() * 900, ease: 'Sine.inOut', delay: Math.random() * 800 });
       if (sp.kind === 'boat') {
         this.tweens.add({ targets: img, y: img.y + 3, yoyo: true, repeat: -1, duration: 1500 + Math.random() * 600, ease: 'Sine.inOut' });
         this.tweens.add({ targets: img, angle: { from: -1.2, to: 1.2 }, yoyo: true, repeat: -1, duration: 2300 + Math.random() * 600, ease: 'Sine.inOut' });
