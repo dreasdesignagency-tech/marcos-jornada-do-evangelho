@@ -719,8 +719,12 @@ export async function buildReal3D(built: BuiltMap, n: number): Promise<Proc3D> {
     seen.add(key);
     light(x * 16 + 8, y * 16 + 8, 70, tile(x, y) === 'grate' ? 0xff6a4a : 0xffd8b0, 0.55, 150);
   }
-  const { bg, sprites, cover, cols, rows, full } = await renderScene(W, H, paintBunkerFloor(W, H, tile), lights, BUNKER_LIGHT);
+  const { bg, sprites, cover, coverLow, cols, rows, full } = await renderScene(W, H, paintBunkerFloor(W, H, tile), lights, BUNKER_LIGHT);
   const blocked = new Uint8Array(cols * rows);
-  for (let i = 0; i < blocked.length; i++) if (cover[i] > full * 0.4) blocked[i] = 1;
-  return { bg, sprites, blocked, water: new Uint8Array(cols * rows), cols, rows, handled, glows: glows.slice() };
+  const low = new Uint8Array(cols * rows);
+  for (let i = 0; i < blocked.length; i++) {
+    if (cover[i] > full * 0.4) blocked[i] = 1;
+    else if (coverLow[i] > full * 0.4) low[i] = 1;
+  }
+  return { bg, sprites, blocked, water: new Uint8Array(cols * rows), cols, rows, handled, glows: glows.slice(), low };
 }

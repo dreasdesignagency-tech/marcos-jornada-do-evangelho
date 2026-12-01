@@ -929,6 +929,10 @@ function buildScene() {
 }
 
 /** Renderiza a cena montada (objs + decor) num fundo e em sprites; devolve a cobertura de silhueta por célula de 8 px. */
+/** objetos baixos (caixotes, bancos, pedras pequenas…): o jogador sobe neles pulando */
+export const LOW_KINDS = new Set(['crate', 'jar', 'basket', 'bench', 'rock', 'cairn', 'table', 'barrel', 'backpack', 'stone']);
+/** altura (px do mapa) do topo de um objeto baixo */
+export const LOW_H = 13;
 export interface LightOpts {
   hemi: [number, number, number];
   sun: [number, number];
@@ -1016,6 +1020,7 @@ export async function renderScene(W: number, H: number, groundCanvas: HTMLCanvas
   // cada objeto vira um sprite (renderizado sozinho, mas com as sombras de todos)
   const cols = Math.ceil(W / G3_CELL), rows = Math.ceil(H / G3_CELL);
   const cover = new Float32Array(cols * rows);
+  const coverLow = new Float32Array(cols * rows); // objetos baixos: dá para subir pulando
   const sprites: G3Sprite[] = [];
   const bb = new THREE.Box3();
   cam.layers.set(1);
@@ -1038,18 +1043,19 @@ export async function renderScene(W: number, H: number, groundCanvas: HTMLCanvas
     cx.drawImage(canvas, 0, 0);
     sprites.push({ canvas: cv, x: sx0, y: sy0, w: sx1 - sx0, h: sy1 - sy0, depth: o.depth, kind: o.kind, ref: o.ref });
     if (o.block) {
+      const dst = LOW_KINDS.has(o.kind) ? coverLow : cover;
       const a = cx.getImageData(0, 0, w, h).data;
       for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
         if (a[(py * w + px) * 4 + 3] < 110) continue;
         const gx = Math.floor((sx0 + px / RS) / G3_CELL), gy = Math.floor((sy0 + py / RS) / G3_CELL);
-        if (gx >= 0 && gy >= 0 && gx < cols && gy < rows) cover[gy * cols + gx] += 1;
+        if (gx >= 0 && gy >= 0 && gx < cols && gy < rows) dst[gy * cols + gx] += 1;
       }
     }
     outline(cx, w, h);
   }
   renderer.dispose();
   renderer.forceContextLoss();
-  return { bg, sprites, cover, cols, rows, full: G3_CELL * RS * (G3_CELL * RS) };
+  return { bg, sprites, cover, coverLow, cols, rows, full: G3_CELL * RS * (G3_CELL * RS) };
 }
 
 export async function buildGalileia3D(): Promise<Galileia3D> {
@@ -1087,6 +1093,8 @@ export interface Proc3D {
   handled: number[];
   /** brilhos aditivos (luzes neon, lâmpadas) em px do mapa; fire = fogo com partículas */
   glows?: { x: number; y: number; color: number; r: number; fire?: boolean }[];
+  /** células de objetos baixos (subir pulando) */
+  low?: Uint8Array;
   /** só alguns objetos em 3D: o mapa 2D continua visível por baixo */
   hybrid?: boolean;
 }
@@ -1267,7 +1275,7 @@ function rocksAt(cx: number, yf: number, r: number, n: number, moss: boolean) {
       g.add(at(m, cx + ox, rad * 0.35 + rad * 0.4, (yf - rad * 0.6 + oy) * S));
     }
   }
-  addObj(g, yf, 'rock');
+  addObj(g, yf, r < 10 ? 'rock' : 'bigrock');
 }
 function tombAt(cx: number, yf: number) {
   const g = new THREE.Group();
@@ -1390,15 +1398,17 @@ export async function buildProc3D(built: BuiltMap, n: number): Promise<Proc3D> {
     side: (px, py, band) => (tile(Math.floor(px / 16), Math.floor(py / 16)) === 'wall' ? (band ? '#b8a27a' : '#a88f68') : band ? '#8c7f6c' : '#7c705f'),
   };
   groundCover(W / 8, H / 8, (cx, cy) => { const t = tile(cx >> 1, cy >> 1); return GREEN.has(t) ? 'g' : t === 'sand' || t === 'dirt' || t === 'mountain' ? 's' : 'x'; }, (cx, cy) => solidT(cx >> 1, cy >> 1));
-  const { bg, sprites, cover, cols, rows, full } = await renderScene(W, H, paintTiles(W, H, tile), [rockTerrain(W, H, solidT, style)]);
+  const { bg, sprites, cover, coverLow, cols, rows, full } = await renderScene(W, H, paintTiles(W, H, tile), [rockTerrain(W, H, solidT, style)]);
   const blocked = new Uint8Array(cols * rows);
+  const low = new Uint8Array(cols * rows);
+  for (let i = 0; i < low.length; i++) if (coverLow[i] > full * 0.4 && cover[i] <= full * 0.4) low[i] = 1;
   const water = new Uint8Array(cols * rows);
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
     const i = y * cols + x;
     if (cover[i] > full * 0.4) blocked[i] = 1;
     if (isWaterT(tile(x >> 1, y >> 1))) water[i] = 1;
   }
-  return { bg, sprites, blocked, water, cols, rows, handled };
+  return { bg, sprites, blocked, water, cols, rows, handled, low };
 }
 
 // ---- kit para outros cenários 3D (mundo real) ----

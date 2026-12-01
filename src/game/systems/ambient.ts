@@ -48,7 +48,7 @@ export function spawnAmbient(sc: WorldScene) {
   // raster de bloqueios (8 px): zonas de colisão + tiles sólidos
   const G = 8, W = Math.ceil(sc.worldW / G), H = Math.ceil(sc.worldH / G);
   const blk = new Uint8Array(W * H);
-  for (const z of sc.walls.getChildren() as Phaser.GameObjects.Zone[]) {
+  for (const z of [...sc.walls.getChildren(), ...(sc.lowWalls?.getChildren() ?? [])] as Phaser.GameObjects.Zone[]) {
     const x0 = Math.floor((z.x - z.width / 2) / G), x1 = Math.ceil((z.x + z.width / 2) / G), y0 = Math.floor((z.y - z.height / 2) / G), y1 = Math.ceil((z.y + z.height / 2) / G);
     for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) blk[y * W + x] = 1;
   }

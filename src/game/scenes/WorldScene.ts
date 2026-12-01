@@ -14,6 +14,7 @@ import { music, sfx, bleat, waterAmbience } from '../../audio/audio';
 import { Actor, type MoveMode } from '../systems/Actor';
 import { input } from '../../core/input';
 import type { Galileia3D, Proc3D } from '../gfx/galileia3d';
+const LOW_H = 14; // altura (px do mundo) do topo dos objetos baixos em 3D; o pulo chega a ~16
 import { spawnAmbient } from '../systems/ambient';
 import { attachCoop } from '../systems/coop';
 import { sendStep } from '../../net/net';
@@ -106,6 +107,8 @@ export class WorldScene extends Phaser.Scene {
   carrying?: Phaser.GameObjects.Image;
   unsub: (() => void)[] = [];
   extras: Actor[] = [];
+  /** objetos baixos (dá para subir pulando) */
+  lowWalls!: Phaser.Physics.Arcade.StaticGroup;
   built?: BuiltMap;
   stamina = 1;
   exhausted = false;
@@ -256,6 +259,7 @@ export class WorldScene extends Phaser.Scene {
     this.loading3d = false;
     this.makeTextures();
     this.walls = this.physics.add.staticGroup();
+    this.lowWalls = this.physics.add.staticGroup();
     if (this.def.map.kind === 'ref') this.buildRef();
     else this.buildProc();
 
@@ -274,6 +278,16 @@ export class WorldScene extends Phaser.Scene {
     this.player = new Actor(this, 'marcos', s.player.name, look, sp.x, sp.y, true);
     (this.player.sprite.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
     this.physics.add.collider(this.player.sprite, this.walls);
+    // objetos baixos: bloqueiam no chão, mas dá para pular em cima
+    const pl = this.player;
+    this.physics.add.collider(this.player.sprite, this.lowWalls, undefined, (_a, z) => pl.ground + pl.z < ((z as Phaser.GameObjects.Zone).getData('h') ?? 20) - 1);
+    pl.surfaceAt = (x, y) => {
+      let h = 0;
+      for (const z of this.lowWalls.getChildren() as Phaser.GameObjects.Zone[]) {
+        if (Math.abs(x - z.x) < z.width / 2 + 2 && Math.abs(y - 3 - z.y) < z.height / 2 + 3) h = Math.max(h, z.getData('h') ?? 0);
+      }
+      return h;
+    };
     if (this.layer) this.physics.add.collider(this.player.sprite, this.layer);
     // (a respiração em repouso agora é feita pelo próprio Actor, para todos os personagens)
     this.player.groundColorAt = (x, y) => this.groundColor(x, y);
@@ -493,7 +507,10 @@ export class WorldScene extends Phaser.Scene {
       const b = meta.body;
       const zw = b.w * MS, zh = b.h * MS;
       const z = this.add.zone(x, y - zh / 2 - (b.oy ?? 0) * MS, zw, zh);
-      this.walls.add(z);
+      // altura de pé em cima (px do mundo; o pulo chega a ~16)
+      const LOW: Record<string, number> = { crate: 14, jar: 12, basket: 8, bench: 10, cot: 10, rock: 10, cairn: 12, scrap: 10, table: 14, stone: 10, backpack: 6 };
+      if (LOW[o]) { z.setData('h', LOW[o]); this.lowWalls.add(z); }
+      else this.walls.add(z);
     }
     if (meta.frames && (o === 'fire' || o === 'barrelfire' || o === 'torch')) {
       const ak = `${o}_anim`;
@@ -739,6 +756,26 @@ export class WorldScene extends Phaser.Scene {
         for (let yy = y; yy < y + h; yy++) for (let i = 0; i < w; i++) used[yy * cols + x + i] = 1;
         this.walls.add(this.add.zone((x + w / 2) * cw, (y + h / 2) * cw, w * cw, h * cw));
       }
+    // objetos baixos (3D): zonas separadas com altura
+    const low = (g as { low?: Uint8Array }).low;
+    if (low) {
+      const usedL = new Uint8Array(cols * rows);
+      for (let y = 0; y < rows; y++)
+        for (let x = 0; x < cols; x++) {
+          if (!low[y * cols + x] || usedL[y * cols + x]) continue;
+          let w = 1;
+          while (x + w < cols && low[y * cols + x + w] && !usedL[y * cols + x + w]) w++;
+          let h = 1;
+          growL: while (y + h < rows) {
+            for (let i = 0; i < w; i++) if (!low[(y + h) * cols + x + i] || usedL[(y + h) * cols + x + i]) break growL;
+            h++;
+          }
+          for (let yy = y; yy < y + h; yy++) for (let i = 0; i < w; i++) usedL[yy * cols + x + i] = 1;
+          const z = this.add.zone((x + w / 2) * cw, (y + h / 2) * cw, w * cw, h * cw);
+          z.setData('h', LOW_H);
+          this.lowWalls.add(z);
+        }
+    }
     // água viva: brilhos
     if (!this.textures.exists('g3_glint')) {
       const c = this.textures.createCanvas('g3_glint', 10, 2)!;
@@ -1023,6 +1060,7 @@ export class WorldScene extends Phaser.Scene {
         x: p.x, y: p.y, r: 40, label: 'Ler pergaminho',
         enabled: () => img.active,
         act: async () => {
+          await this.pickupAnim(p.x, p.y, false);
           sfx('scroll');
           this.pose('write');
           img.destroy();
@@ -1051,7 +1089,8 @@ export class WorldScene extends Phaser.Scene {
       this.interactables.push({
         x: p.x, y: p.y, r: 36, label: `Pegar ${it?.name ?? 'item'}`,
         enabled: () => img.active && !hasItem(q.needs),
-        act: () => {
+        act: async () => {
+          await this.pickupAnim(p.x, p.y, false);
           giveItem(q.needs);
           img.destroy();
           txt.destroy();
@@ -1250,6 +1289,7 @@ export class WorldScene extends Phaser.Scene {
   async runStep(s: StepDef) {
     this.busy = true;
     try {
+      if (s.kind === 'use' && s.at && (s.gives || s.take)) await this.pickupAnim(this.w(s.at).x, this.w(s.at).y);
       if (s.lines?.length) await store.dialog(s.lines);
       if (s.scene?.length) await this.playScene(s.scene);
       await this.completeStep(s);
@@ -2062,7 +2102,8 @@ export class WorldScene extends Phaser.Scene {
     store.setUi({ cutscene: true });
     const cam = this.cameras.main;
     // fases da história: as falas viram páginas de HQ vintage
-    const asComic = !!this.def.story;
+    // e as cenas com Jesus também (pedido do jogador)
+    const asComic = !!this.def.story || actions.some((x) => x.t === 'say' && x.who === 'jesus');
     const buf: { who?: string; text: string; ref?: string }[] = [];
     const flush = async () => {
       if (!buf.length) return;
@@ -2262,6 +2303,53 @@ export class WorldScene extends Phaser.Scene {
         break;
       }
     }
+  }
+
+  /**
+   * Pegar um item: no chão o personagem se abaixa; em cima de mesa/prateleira ele estende as mãos.
+   * `high` indefinido = decide pelo objeto que estiver no lugar.
+   */
+  async pickupAnim(x: number, y: number, high?: boolean) {
+    const pl = this.player;
+    if (!pl?.sprite.active) return;
+    if (high === undefined) {
+      const HIGH = ['table', 'shelf', 'workbench', 'counter', 'cabinet', 'console', 'altar', 'stall', 'well', 'crate', 'dtable', 'photo', 'lamp', 'locker', 'machine', 'kiosk', 'chest'];
+      const c = this.cellW;
+      high = this.placed.some((o) => HIGH.includes(o.o) && Math.abs((o.cx + 0.5) * c - x) < c * 1.3 && Math.abs((o.cy + 0.5) * c - y) < c * 1.4);
+    }
+    pl.walk(0, 0);
+    pl.faceTo(x, y);
+    if (!high) {
+      pl.kneel(700);
+      await this.delay(420);
+    } else {
+      // braços estendidos até o objeto (sem deformar o corpo)
+      const sc = pl.baseScale * MS;
+      const g = this.add.graphics().setDepth(pl.sprite.depth + 1);
+      const skin = Phaser.Display.Color.HexStringToColor(pl.look.skin ?? '#d8a878').color;
+      const sleeve = Phaser.Display.Color.HexStringToColor(pl.look.tunic ?? '#8a6a4a').color;
+      const sx = pl.x, sy = pl.y - 21 * sc;
+      const ang = Math.atan2(y - 18 - sy, x - sx);
+      const len = { v: 0 };
+      const draw = () => {
+        g.clear();
+        for (const off of [-4, 4]) {
+          const ox = sx + Math.cos(ang + Math.PI / 2) * off * 0.6 * sc, oy = sy + Math.sin(ang + Math.PI / 2) * off * 0.35 * sc;
+          const ex = ox + Math.cos(ang) * len.v * sc, ey = oy + Math.sin(ang) * len.v * sc;
+          g.lineStyle(3.2 * sc, sleeve, 1).lineBetween(ox, oy, ox + (ex - ox) * 0.6, oy + (ey - oy) * 0.6);
+          g.lineStyle(2.6 * sc, skin, 1).lineBetween(ox + (ex - ox) * 0.6, oy + (ey - oy) * 0.6, ex, ey);
+          g.fillStyle(skin, 1).fillCircle(ex, ey, 1.8 * sc);
+        }
+      };
+      await new Promise<void>((res) => this.tweens.add({ targets: len, v: 11, duration: 220, ease: 'Quad.out', onUpdate: draw, onComplete: () => res() }));
+      await this.delay(180);
+      await new Promise<void>((res) => this.tweens.add({ targets: len, v: 0, duration: 200, ease: 'Quad.in', onUpdate: draw, onComplete: () => res() }));
+      g.destroy();
+    }
+    // brilho do item indo para o personagem
+    const sp = this.add.image(x, y - 10, 'light').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe08a).setScale(0.25).setDepth(9100);
+    sfx('item');
+    this.tweens.add({ targets: sp, x: pl.x, y: pl.y - 30, scale: 0.08, alpha: 0.2, duration: 300, ease: 'Quad.in', onComplete: () => sp.destroy() });
   }
 
   pose(p: 'pray' | 'write' | 'idle') {

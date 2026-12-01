@@ -171,6 +171,10 @@ export class Actor {
   // ---- pulo ----
   jumpPhase: JumpPhase = 'ground';
   z = 0; // altura do desenho acima do chão (px de mundo)
+  /** altura da superfície onde está de pé (topo de caixote, banco…) */
+  ground = 0;
+  /** altura da superfície sob os pés (para subir/descer de objetos baixos) */
+  surfaceAt?: (x: number, y: number) => number;
   vz = 0;
   private phaseT = 0;
   private jumpBufferUntil = 0;
@@ -558,7 +562,10 @@ export class Actor {
       const t = this.phaseT, v0 = this.jumpV, g = this.gravity;
       this.vz = v0 - g * t;
       this.z = v0 * t - 0.5 * g * t * t;
-      if (this.z <= 0 && t > 0) {
+      const surf = this.surfaceAt ? this.surfaceAt(this.x, this.y) : 0;
+      // descendo sobre um objeto baixo: pousa em cima (com uma pequena folga para facilitar)
+      if (this.vz < 0 && this.ground + this.z <= surf + (surf > this.ground ? 5 : 0) && t > 0) {
+        this.ground = surf;
         this.z = 0;
         this.vz = 0;
         this.jumpPhase = 'land';
@@ -578,6 +585,16 @@ export class Actor {
   update(time: number) {
     const dt = this.lastTime ? Math.min(0.05, (time - this.lastTime) / 1000) : 0;
     this.lastTime = time;
+    // saiu da borda de um objeto: cai (começa no topo da parábola, sem impulso)
+    if (this.surfaceAt && this.jumpPhase === 'ground' && this.ground > 0) {
+      const surf = this.surfaceAt(this.x, this.y);
+      if (surf < this.ground - 0.5) {
+        const apexT = this.jumpV / this.gravity;
+        this.ground -= this.jumpV * apexT - 0.5 * this.gravity * apexT * apexT;
+        this.jumpPhase = 'air';
+        this.phaseT = apexT;
+      }
+    }
     if (this.target) {
       const dx = this.target.x - this.x, dy = this.target.y - this.y;
       const d = Math.hypot(dx, dy);
@@ -668,7 +685,7 @@ export class Actor {
 
     // altura do desenho: pulo + suspensão da corrida (desloca, não deforma)
     const bob = running ? MOTION.runBobPx * Math.abs(Math.sin(this.phase * Math.PI)) : 0;
-    const lift = this.z + bob;
+    const lift = this.z + this.ground + bob;
     const hh = lift / (this.sprite.scaleY || 1);
     this.sprite.setDisplayOrigin(16, 48 + hh);
     (this.sprite.body as Phaser.Physics.Arcade.Body).setOffset(9, 39 + hh);
@@ -680,11 +697,12 @@ export class Actor {
     const ang = Math.abs(this.lean) < 0.3 ? 0 : this.lean;
     if (this.sprite.angle !== ang) this.sprite.setAngle(ang);
 
-    this.sprite.setDepth(this.y);
-    const hk = Phaser.Math.Clamp(1 - lift / 70, 0.45, 1);
+    // em cima de um objeto: desenha na frente dele
+    this.sprite.setDepth(this.y + (this.ground > 1 ? 26 : 0));
+    const hk = Phaser.Math.Clamp(1 - (this.z + bob) / 70, 0.45, 1);
     this.shadow
-      .setPosition(this.x, this.y - 1)
-      .setDepth(this.y - 2)
+      .setPosition(this.x, this.y - 1 - Math.max(0, this.surfaceAt ? this.surfaceAt(this.x, this.y) : 0))
+      .setDepth(this.y - 2 + (this.ground > 1 ? 26 : 0))
       .setScale(hk * (1 + 0.12 * (this.crouchLevel / 3)), hk)
       .setAlpha(hk);
     if (this.softShadow) {
@@ -695,7 +713,7 @@ export class Actor {
         .setAlpha(0.55 * hk)
         .setVisible(!this.hidden);
     }
-    const top = this.y - 50 * sc - this.z + this.crouchLevel * 1.5 * sc;
+    const top = this.y - 50 * sc - this.z - this.ground + this.crouchLevel * 1.5 * sc;
     this.label?.setPosition(this.x, top).setDepth(9050);
     this.emote?.setPosition(this.x, top - (this.label?.visible ? 10 : 0)).setDepth(9051);
     this.updateDebug(top);
