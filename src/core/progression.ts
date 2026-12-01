@@ -11,7 +11,7 @@ import { addFragment } from './story';
 export const PJ = { explore: 100, main: 250, side: 150, dialog: 100, scroll: 100, quiz: 200, message: 100 };
 
 export function talkers(def: ChapterDef) {
-  return def.npcs.filter((n) => n.lines && n.lines.length);
+  return def.npcs.filter((n) => n.lines && n.lines.length && !n.extra); // easter eggs não contam
 }
 
 export function breakdown(def: ChapterDef, p: ChapterProgress) {

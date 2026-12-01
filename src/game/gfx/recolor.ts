@@ -113,7 +113,6 @@ export function recolor(look: Look): HTMLCanvasElement {
     6: null,
   };
   const hairT = hex(look.hair);
-  const beard = app.beard;
   const legacyBeard = look.beard === true;
   const pants = look.outfit && app.outfit.id !== 'pilgrim' && app.outfit.pants ? hex(app.outfit.pants) : null;
   const boot = app.shoes === 'travel' ? hex('#4a2e1c') : app.shoes === 'shoes' ? hex('#2a2a2e') : null;
@@ -135,16 +134,8 @@ export function recolor(look: Look): HTMLCanvasElement {
     if (legacyBeard && L === 2 && row < 3 && fy >= 17 && fy <= 21) {
       const fx = x % FW;
       if (row === 0 || (row === 1 ? fx >= 9 : fx <= 22)) { t = hairT; L = 1; refL = 1; }
-    } else if (!legacyBeard && beard !== 'none' && L === 2 && row < 3 && fy >= (beard === 'full' ? 22 : 24) && fy <= 26 && lum(r, gg, b) > 70) {
-      const fx = x % FW;
-      const sideOk = row === 0 || (row === 1 ? fx >= 9 : fx <= 22);
-      // barba curta: só no queixo, salpicada (por fazer)
-      if (sideOk && (beard === 'full' || (fx + fy) % 2 === 0)) {
-        t = hairT;
-        L = 1;
-        refL = 2; // luminância relativa à pele (senão a barba fica clara/alaranjada)
-      }
     }
+    // (as barbas novas são modelos desenhados: ver headTemplates.ts / appearance.ts)
     // manto: sem manto / manto curto → a parte some e vira roupa
     if (L === 4 && (app.cloak === 'none' || (app.cloak === 'short' && fy > 33))) { t = targets[3]; L = 3; refL = 4; }
     // calça do conjunto (linhas das pernas)
@@ -157,8 +148,7 @@ export function recolor(look: Look): HTMLCanvasElement {
       out.data[i] = r; out.data[i + 1] = gg; out.data[i + 2] = b;
       continue;
     }
-    let k = Math.pow(lum(r, gg, b) / (meanLum[refL] || 128), 1.05);
-    if (L === 1 && refL === 2) k *= 0.85; // barba um pouco mais escura que o cabelo
+    const k = Math.pow(lum(r, gg, b) / (meanLum[refL] || 128), 1.05);
     out.data[i] = Math.min(255, t[0] * k);
     out.data[i + 1] = Math.min(255, t[1] * k);
     out.data[i + 2] = Math.min(255, t[2] * k);

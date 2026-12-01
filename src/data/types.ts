@@ -11,17 +11,21 @@ export interface Look {
   tunic: string;
   mantle: string;
   leather?: string;
-  /** barba: true (antigo) = completa */
-  beard?: boolean | 'none' | 'short' | 'full';
+  /** barba: true (antigo, NPCs) = barba antiga; textos = modelos desenhados */
+  beard?: boolean | 'none' | 'stubble' | 'short' | 'goatee' | 'full' | 'long';
+  /** cor da barba (padrão: cor do cabelo) */
+  beardColor?: string;
+  /** idoso corcunda (cabeça mais baixa, corcova, sobrancelhas, bengala) — NPCs */
+  elder?: boolean;
   scale?: number;
   /** mulheres usam véu: o cabelo recebe a cor do véu */
   veil?: string;
   // ---- personalização do protagonista (opcionais; ausente = aparência original) ----
   body?: 'm' | 'f';
-  hairStyle?: 'messy' | 'classic' | 'side' | 'wavy' | 'curly' | 'fringe' | 'long' | 'ponytail';
+  hairStyle?: 'messy' | 'classic' | 'fade' | 'side' | 'wavy' | 'curly' | 'fringe' | 'long' | 'ponytail' | 'bun' | 'bald';
   outfit?: 'survivor' | 'traveler' | 'explorer' | 'adventurer' | 'pilgrim' | 'urban';
   cloak?: 'none' | 'scarf' | 'short' | 'long';
-  glasses?: 'none' | 'round' | 'rect';
+  glasses?: 'none' | 'round' | 'rect' | 'thin' | 'dark';
   shoes?: 'boots' | 'travel' | 'shoes';
 }
 
@@ -55,6 +59,12 @@ export interface NpcDef {
   /** some quando o passo indicado for concluído */
   hideAfter?: string;
   role?: string; // descrição curta para o Diário
+  /** fala curta nas conversas seguintes (a primeira usa `lines`) */
+  linesAgain?: Line[];
+  /** personagem opcional / easter egg: não conta para a porcentagem nem para a pontuação do capítulo */
+  extra?: boolean;
+  /** ri baixinho (balança e mostra um emote) enquanto conversa */
+  laughs?: boolean;
 }
 
 export type SceneAction =
@@ -113,6 +123,12 @@ export interface StepDef {
   challenge?: ChallengeDef;
   /** item que, se o jogador tiver, ajuda (ex.: conta como 1 coleta) */
   helpItem?: string;
+  /**
+   * Investigação: o painel mostra a PISTA (não a solução) e a seta/estrela do
+   * mapa ficam escondidas. Se o jogador demorar, recebe uma dica (metade do
+   * tempo) e depois o local é marcado (tempo total, em segundos; padrão 60).
+   */
+  clue?: { text: string; tip?: string; after?: number };
 }
 
 export interface SideQuestDef {

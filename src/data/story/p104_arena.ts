@@ -121,17 +121,13 @@ const ch: ChapterDef = {
         say('rute', 'Pronto. Lá dentro, só quem você escolher vai saber quem você é.'),
       ],
     },
+    // (antes eram dois passos seguidos no MESMO console — foto e pingente; agora é um só, com as mesmas falas)
     {
-      id: 'objeto', title: 'Registrar um objeto pessoal', hint: 'O scanner fica no console central.', kind: 'use', at: [20, 12], label: 'Registrar um objeto pessoal',
+      id: 'pingente', title: 'Registrar seus objetos pessoais', hint: 'O scanner fica no console central. Leve a fotografia e o pingente de Abigail.', kind: 'use', at: [20, 12], label: 'Registrar os objetos pessoais',
       lines: [
         say('noe', 'A rede precisa de um objeto pessoal para ancorar a sua mente. Algo que só você carregaria.'),
         narr('{nome} coloca a fotografia de Abigail no scanner. Um feixe azul percorre a imagem.'),
         { who: 'sistema', text: 'OBJETO 01 REGISTRADO · fotografia · vínculo afetivo: ALTO.' },
-      ],
-    },
-    {
-      id: 'pingente', title: 'Registrar o pingente de Abigail', hint: 'Coloque o pingente no scanner.', kind: 'use', at: [20, 12], label: 'Registrar o pingente',
-      lines: [
         narr('{nome} hesita. Depois tira o pingente do pescoço pela primeira vez em doze anos.'),
         { who: 'sistema', text: 'OBJETO 02 REGISTRADO · pingente metálico · gravação: pomba.' },
         { who: 'sistema', text: '…IDENTIFICADOR SECUNDÁRIO ENCONTRADO NOS ARQUIVOS DA REDE…' },

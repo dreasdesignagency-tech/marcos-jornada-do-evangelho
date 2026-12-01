@@ -85,6 +85,7 @@ const ch: ChapterDef = {
     {
       id: 'jumentinho', title: 'Encontrar o jumentinho indicado por Jesus', kind: 'reach', at: [18, 21], r: 2,
       hint: 'Vá até a aldeia de Betfagé, ao norte: o jumentinho está preso à entrada.',
+      clue: { text: 'Jesus mandou ir "à aldeia que está defronte de vós": logo na entrada haveria um jumentinho preso (Marcos 11:2). Procure um animal amarrado na entrada de uma aldeia.', tip: 'A aldeia de Betfagé fica ao norte.' },
       lines: [
         say('jesus', 'Ide à aldeia que está defronte de vós, e, logo que ali entrardes, encontrareis preso um jumentinho, sobre o qual ainda não montou homem algum; soltai-o e trazei-mo.', 'Marcos 11:2'),
         say('jesus', 'E, se alguém vos disser: Por que fazeis isso? dizei-lhe que o Senhor precisa dele.', 'Marcos 11:3'),
@@ -136,6 +137,7 @@ const ch: ChapterDef = {
     {
       id: 'figueira', title: 'Encontrar a figueira', kind: 'reach', at: [44, 16], r: 2.2,
       hint: 'Saia da cidade e procure a figueira junto ao caminho, ao norte da estrada.',
+      clue: { text: 'Pela manhã, passando pelo caminho, os discípulos viram a figueira (Marcos 11:20). Saia da cidade e procure uma figueira sozinha à beira da estrada.', tip: 'Ela fica ao norte da estrada, fora da cidade.' },
       lines: [
         narr('E, passando eles pela manhã, viram que a figueira se tinha secado desde as raízes.', 'Marcos 11:20'),
       ],

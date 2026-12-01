@@ -52,6 +52,18 @@ const ch: ChapterDef = {
       gives: 'espigas', role: 'Questionador do sábado',
       lines: [say('fariseu', 'Estas espigas foram colhidas no sábado! Tome-as e pense: o que é lícito fazer no dia de descanso?')],
     }),
+    // easter egg opcional (não é missão e não conta para a porcentagem)
+    npc('guga', 'Guga', 'guga', [37, 20], {
+      face: 'left', extra: true, laughs: true,
+      lines: [
+        say('guga', 'Ora, ora... Um viajante!'),
+        say('guga', 'Já ouviu falar da Lenda do Pinto?'),
+        say('guga', 'Ah, {meu jovem|minha jovem}... Essa é uma história que poucos conhecem.'),
+        say('guga', 'Hahahaha! Foi uma bela noite!'),
+        say('guga', 'Mas certas histórias devem permanecer entre os antigos...'),
+      ],
+      linesAgain: [say('guga', 'Hehehe... Que bela noite aquela!')],
+    }),
     npc('debora', 'Débora, a mercadora', 'mulher3', [35, 22], {
       role: 'Vendedora da praça',
       lines: [say('debora', 'Levi vai dar um banquete e precisamos de muita água!')],

@@ -205,8 +205,8 @@ function randomLook(): Look {
   const body = Math.random() < 0.5 ? 'm' : 'f';
   const outfit = pick(OUTFITS);
   const hairStyle = body === 'f'
-    ? pick(['long', 'long', 'ponytail', 'ponytail', 'fringe', 'wavy', 'curly', 'classic'] as const)
-    : pick(['messy', 'messy', 'classic', 'side', 'wavy', 'curly', 'fringe', 'ponytail'] as const);
+    ? pick(['long', 'long', 'ponytail', 'ponytail', 'bun', 'fringe', 'wavy', 'curly', 'classic'] as const)
+    : pick(['messy', 'messy', 'classic', 'fade', 'side', 'wavy', 'curly', 'fringe'] as const);
   return {
     skin: pick(SKIN),
     hair: pick(HAIR),
@@ -217,8 +217,8 @@ function randomLook(): Look {
     leather: outfit.leather ?? pick(DETAIL),
     cloak: pick(['scarf', 'scarf', 'short', 'long', 'none'] as const),
     mantle: pick(CLOAK_COLORS),
-    glasses: Math.random() < 0.2 ? pick(['round', 'rect'] as const) : 'none',
-    beard: body === 'm' && Math.random() < 0.3 ? pick(['short', 'full'] as const) : 'none',
+    glasses: Math.random() < 0.2 ? pick(['round', 'rect', 'thin', 'dark'] as const) : 'none',
+    beard: body === 'm' && Math.random() < 0.3 ? pick(['stubble', 'short', 'goatee', 'full', 'long'] as const) : 'none',
     shoes: outfit.shoes ?? (Math.random() < 0.7 ? 'boots' : pick(['travel', 'shoes'] as const)),
   };
 }
@@ -339,7 +339,7 @@ export default function Create() {
 
               {tab === 'hair' && (<>
                 <Section title="Estilo">
-                  <Cards cols={4} items={HAIR_STYLES} value={app.hairStyle} onPick={(id) => set({ hairStyle: id })}
+                  <Cards cols={5} items={HAIR_STYLES} value={app.hairStyle} onPick={(id) => set({ hairStyle: id })}
                     thumb={(id) => <Thumb part="face" look={v({ hairStyle: id })} row={id === 'ponytail' || id === 'long' ? 1 : 0} />} />
                 </Section>
                 <Section title="Cor do cabelo">

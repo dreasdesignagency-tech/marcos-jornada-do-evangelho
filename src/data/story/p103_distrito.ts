@@ -212,6 +212,7 @@ const ch: ChapterDef = {
     },
     {
       id: 'boatos', title: 'Descobrir a localização da arena', hint: 'Lia, a vigia, conhece os símbolos pichados. Procure o neon azul na entrada do beco, perto do acampamento.', kind: 'use', at: [31, 52], label: 'Examinar o símbolo pichado',
+      clue: { text: 'Os muros falam com quem sabe ler: procure um peixe pintado com tinta que brilha no escuro. Lia, a vigia, conhece esses símbolos.', tip: 'O símbolo fica no neon azul da entrada do beco, perto do acampamento.' },
       lines: [
         narr('No muro, quase apagado pela chuva, um peixe desenhado com tinta fluorescente. Abaixo dele: "A-17 · desça onde o peixe aponta". A cauda aponta para o alto do beco dos fundos.'),
         say('marcos', 'O peixe… igual ao desenho da árvore, na casa antiga.'),

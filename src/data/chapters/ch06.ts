@@ -99,6 +99,7 @@ const ch: ChapterDef = {
     {
       id: 'paes', title: 'Localizar os cinco pães e dois peixes', kind: 'reach', at: [47, 30], r: 1.8,
       hint: 'Jesus disse: "Ide ver quantos pães tendes". Procure as provisões dos discípulos no campo.',
+      clue: { text: 'Jesus disse: "Quantos pães tendes? Ide ver" (Marcos 6:38). Procure entre a multidão onde ficaram as provisões dos discípulos.', tip: 'As provisões estão no campo, perto de onde o povo se reuniu.' },
       lines: [
         narr('E ele lhes disse: Quantos pães tendes? Ide ver. E, sabendo-o eles, disseram: Cinco pães e dois peixes.', 'Marcos 6:38'),
         say('marcos', 'Só cinco pães e dois peixes para tanta gente!'),

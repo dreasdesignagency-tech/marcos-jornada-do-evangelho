@@ -1139,6 +1139,30 @@ export class WorldScene extends Phaser.Scene {
     return this.def.steps.every((s) => this.prog.steps.includes(s.id));
   }
 
+  // ---- investigação por pistas (StepDef.clue): dica progressiva ----
+  clueId: string | null = null;
+  clueMs = 0;
+  clueStage = 0;
+  clueHidden(s: StepDef) {
+    return !!s.clue && !(this.clueId === s.id && this.clueStage >= 2);
+  }
+  tickClue(dt: number) {
+    const s = this.currentStep();
+    if (!s?.clue) { this.clueId = null; return; }
+    if (this.clueId !== s.id) { this.clueId = s.id; this.clueMs = 0; this.clueStage = 0; }
+    const u = store.ui;
+    if (this.busy || u.dialog || u.cutscene || u.panel || u.comic) return; // só conta enquanto o jogador explora
+    this.clueMs += dt;
+    const after = (s.clue.after ?? 60) * 1000;
+    if (this.clueStage === 0 && this.clueMs > after / 2) {
+      this.clueStage = 1;
+      store.toast(`Dica: ${s.clue.tip ?? s.hint}`, '💡');
+    } else if (this.clueStage === 1 && this.clueMs > after) {
+      this.clueStage = 2;
+      store.toast('O local foi marcado no mapa.', '⭐');
+    }
+  }
+
   objectivePos(): { x: number; y: number } | null {
     const s = this.currentStep();
     if (this.def.n === 1 && this.cavePortal && !hasFlag('letter-read')) return { x: this.cavePortal.x, y: this.cavePortal.y - 20 };
@@ -1147,6 +1171,8 @@ export class WorldScene extends Phaser.Scene {
       if (this.messageScroll && !this.prog.messageRead) return { x: this.messageScroll.x, y: this.messageScroll.y - 20 };
       return null;
     }
+    if (this.clueHidden(s)) return null; // investigação: o jogador segue a pista
+
     if (this.ch) {
       const d = this.ch.def;
       if (d.type === 'deliver') {
@@ -1389,10 +1415,20 @@ export class WorldScene extends Phaser.Scene {
         this.giveNpcItem(n);
         return;
       }
-      // 4) fala comum
+      // 4) fala comum (com fala curta nas visitas seguintes, se houver)
       this.markTalked(n, first);
-      if (n.lines?.length) await store.dialog(n.lines);
-      else await store.dialog([{ who: n.id, text: '...' }]);
+      const talk = !first && n.linesAgain?.length ? n.linesAgain : n.lines;
+      let laugh: Phaser.Tweens.Tween | null = null;
+      if (n.laughs) {
+        a.setEmote('♪');
+        laugh = this.tweens.add({ targets: a.sprite, angle: { from: -2, to: 2 }, yoyo: true, repeat: -1, duration: 220 });
+      }
+      try {
+        if (talk?.length) await store.dialog(talk);
+        else await store.dialog([{ who: n.id, text: '...' }]);
+      } finally {
+        if (laugh) { laugh.stop(); a.sprite.setAngle(0); a.setEmote(null); }
+      }
       this.giveNpcItem(n);
     } finally {
       if (this.pendingUses === n) {
@@ -2869,6 +2905,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.checkZones();
     this.updateQuest();
+    this.tickClue(delta);
     this.tickChallenge(dt);
     this.tickPendant(time);
 

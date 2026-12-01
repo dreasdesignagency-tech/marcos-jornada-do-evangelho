@@ -10,6 +10,9 @@ const ch: ChapterDef = {
     end: { kind: 'next', to: 103 },
     rain: false,
     props: [
+      { at: [10, 4], label: 'Examinar o armário', lines: [
+        narr('No armário, roupas gastas e uma caixa de lata. Dentro dela, desenhos infantis: duas crianças embaixo de uma árvore. Um deles diz, com letra torta: "Abi e Eli para sempre".'),
+      ] },
       { at: [14, 3], label: 'Examinar a prateleira', lines: [narr('Latas sem rótulo, um rádio sem pilhas, remédios vencidos há anos. Tudo contado, tudo dividido.')] },
       { at: [20, 3], label: 'Ouvir o rádio', lines: [
         { who: 'eden', text: '…cidadão, a ordem é segurança. Denuncie reuniões não autorizadas. A fé é um risco à harmonia coletiva. ÉDEN vê. ÉDEN protege…' },
@@ -124,12 +127,7 @@ const ch: ChapterDef = {
         S('marcos', 'Doze anos. Doze anos sem uma notícia.'),
       ],
     },
-    {
-      id: 'quarto', title: 'Examinar o quarto', hint: 'Veja o armário ao lado da cama.', kind: 'use', at: [10, 4], label: 'Examinar o armário',
-      lines: [
-        narr('No armário, roupas gastas e uma caixa de lata. Dentro dela, desenhos infantis: duas crianças embaixo de uma árvore. Um deles diz, com letra torta: "Abi e Eli para sempre".'),
-      ],
-    },
+    // "Examinar o armário" virou descoberta opcional (props): mesmo texto, sem ser obrigatório
     {
       id: 'foto', title: 'Interagir com a fotografia da irmã', hint: 'O porta-retrato na mesinha.', kind: 'use', at: [5, 3], label: 'Olhar a fotografia', gives: 'foto_abigail',
       lines: [

@@ -97,7 +97,11 @@ export default function Hud() {
             {cur ? (
               <>
                 <div className="title text-[13px] font-bold text-[#5a2a10]">{cur.title}</div>
-                <div className="mb-1.5">{cur.hint}</div>
+                {cur.clue ? (
+                  <div className="mb-1.5"><b>🔍 Pista:</b> {cur.clue.text}</div>
+                ) : (
+                  <div className="mb-1.5">{cur.hint}</div>
+                )}
               </>
             ) : def.story ? (
               <div className="title font-bold">Concluído ✔</div>
@@ -107,14 +111,37 @@ export default function Hud() {
               <div><b className="title">Mensagem do Capítulo</b><br />Encontre o grande pergaminho brilhante{def.scrolls.length > p.scrolls.length ? ` — e os ${def.scrolls.length - p.scrolls.length} registro(s) que faltam` : ''}.</div>
             )}
             <Bar value={pct / 100} className="my-1" />
-            <ul className="mt-1 space-y-0.5">
-              {def.steps.map((st) => (
-                <li key={st.id} className={p.steps.includes(st.id) ? 'line-through opacity-55' : st === cur ? 'font-bold' : 'opacity-70'}>
-                  {p.steps.includes(st.id) ? '✔' : st === cur ? '➤' : '○'} {st.title}
-                </li>
-              ))}
-              {def.scrolls.length > 0 && <li className="opacity-80">📜 Pergaminhos: {p.scrolls.length}/{def.scrolls.length}</li>}
-            </ul>
+            {(() => {
+              // principal: concluídas resumidas, a atual e só a próxima (o resto fica para depois)
+              const done = def.steps.filter((st) => p.steps.includes(st.id)).length;
+              const ci = cur ? def.steps.indexOf(cur) : -1;
+              const next = ci >= 0 ? def.steps.slice(ci + 1).filter((st) => !p.steps.includes(st.id)) : [];
+              const sideOpen = def.side.filter((q) => !p.side.includes(q.id));
+              return (
+                <>
+                  <ul className="mt-1 space-y-0.5">
+                    {done > 0 && <li className="opacity-55">✔ {done} de {def.steps.length} objetivos concluídos</li>}
+                    {cur && <li className="font-bold">➤ {cur.title}</li>}
+                    {next[0] && <li className="opacity-70">○ {next[0].title}</li>}
+                    {next.length > 1 && <li className="opacity-50">… e mais {next.length - 1}</li>}
+                    {def.scrolls.length > 0 && <li className="opacity-80">📜 Pergaminhos: {p.scrolls.length}/{def.scrolls.length}</li>}
+                  </ul>
+                  {def.side.length > 0 && (
+                    <div className="mt-1.5 border-t border-[#7a5230]/40 pt-1">
+                      <div className="title text-[11px] font-bold opacity-80">Opcional</div>
+                      <ul className="space-y-0.5">
+                        {def.side.map((q) => (
+                          <li key={q.id} className={p.side.includes(q.id) ? 'line-through opacity-55' : 'opacity-80'}>
+                            {p.side.includes(q.id) ? '✔' : '○'} {q.title}
+                          </li>
+                        ))}
+                      </ul>
+                      {!sideOpen.length && <div className="opacity-60">Tudo feito por aqui!</div>}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
       </div>

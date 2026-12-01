@@ -33,6 +33,11 @@ export const LOOKS: Record<string, Look> = {
   criancaReal: { skin: '#c98b58', hair: '#1e1512', tunic: '#4a4a5a', mantle: '#6a3a2a', scale: 0.82 },
   operadora: { skin: '#9a6238', hair: '#14121a', tunic: '#1e2a36', mantle: '#2a3a4a', leather: '#2bf2ff', scale: 1.04 },
   vigia: { skin: '#e0a46e', hair: '#5a3a22', tunic: '#2e2a26', mantle: '#4a3020', veil: '#2a2420', scale: 1.06 },
+  /** Guga: senhor careca e corcunda, barba branca enorme, colete verde-oliva e bengala (easter egg de Marcos 2) */
+  guga: {
+    skin: '#e2a878', hair: '#eeeae2', tunic: '#7a5a3a', mantle: '#5f6b3a', leather: '#6a4a2a',
+    hairStyle: 'bald', beard: 'long', elder: true, cloak: 'short', scale: 0.98,
+  },
   jesus: { skin: '#d9a06a', hair: '#3b2416', tunic: '#efe8da', mantle: '#8e2f2b', beard: true, scale: 1.14 },
   joaoBatista: { skin: '#b97a47', hair: '#2a1a12', tunic: '#8a6436', mantle: '#5e4423', leather: '#3d2a18', beard: true, scale: 1.12 },
   pedro: { skin: '#c98b58', hair: '#4a3020', tunic: '#a88f6c', mantle: '#3f5a6a', beard: true, scale: 1.14 },
