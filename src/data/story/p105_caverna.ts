@@ -1,5 +1,5 @@
 import type { ChapterDef } from '../types';
-import { narr, say, N, S, fx } from '../chapters/common';
+import { narr, say, N, S, fx, npc } from '../chapters/common';
 
 // Missão oculta "O Rastro Esquecido" — caverna exclusiva de Elias, após Marcos 1.
 const ch: ChapterDef = {
@@ -61,8 +61,23 @@ const ch: ChapterDef = {
     { id: 'galeria', name: 'Galeria dos ventos', at: [21, 15], r: 3 },
     { id: 'fundo', name: 'Câmara do fundo', at: [37, 7], r: 3 },
   ],
-  npcs: [],
+  npcs: [
+    npc('eremita', 'Eremita Simeão', 'idoso', [10, 28], {
+      face: 'left', role: 'Vive na boca da caverna. Guarda uma lamparina para quem precisa entrar.',
+      lines: [say('eremita', 'Lá dentro a escuridão é funda, {filho|filha}. Mantenha a chama perto do peito.')],
+    }),
+  ],
   steps: [
+    {
+      id: 'lamparina', title: 'Pedir luz ao eremita', hint: 'Um velho está sentado na entrada da caverna. Sem luz não dá para enxergar lá dentro.', kind: 'talk', npc: 'eremita', gives: 'lamparina_caverna',
+      lines: [
+        say('eremita', 'Vai entrar aí? Sozinho e no escuro? Ninguém volta de onde não enxerga o caminho.'),
+        say('marcos', 'Eu preciso. Alguma coisa me chama lá dentro.'),
+        say('eremita', 'Então leve isto. Uma lamparina de barro, com azeite puro. Minha mãe dizia: "Lâmpada para os meus pés é a tua palavra, e luz para o meu caminho."'),
+        narr('{nome} recebe a lamparina. A pequena chama treme, mas não se apaga.'),
+        say('eremita', 'Vá em paz. E não deixe a chama apagar.'),
+      ],
+    },
     {
       id: 'entrada', title: 'Entrar na caverna', hint: 'Siga para dentro, pela passagem entre as rochas.', kind: 'reach', at: [9, 22], r: 2,
       lines: [

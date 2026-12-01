@@ -56,6 +56,7 @@ export const ITEMS: Record<string, ItemDef> = {
   incenso: { name: 'Incenso', icon: '🪔', desc: 'A oração sobe como incenso.' },
   jarro: { name: 'Jarro de purificação', icon: '🫗', desc: 'Da tradição dos anciãos.' },
   lamparina: { name: 'Lamparina de barro', icon: '🪔', desc: 'Dos filhos de Zebedeu: quem vigia precisa de luz.' },
+  lamparina_caverna: { name: 'Lamparina do eremita', icon: '🪔', desc: 'Uma chama pequena, mas basta para enxergar a caverna.' },
   lamparina_ceia: { name: 'Lamparina da ceia', icon: '🕯️', desc: 'Iluminou as ruas na noite da ceia.' },
   lenco: { name: 'Lenço', icon: '🤍', desc: 'Para enxugar lágrimas.' },
   leptos: { name: 'Duas pequenas moedas', icon: '🪙', desc: 'Tudo o que um viajante tinha.' },

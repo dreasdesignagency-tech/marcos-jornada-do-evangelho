@@ -291,6 +291,17 @@ export class WorldScene extends Phaser.Scene {
 
     this.spawnNpcs();
     spawnAmbient(this);
+    if (this.def.map.ambience === 'cave') {
+      // chama da lamparina na mão do jogador
+      const flame = this.add.image(0, 0, 'light').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffa040).setScale(0.5).setDepth(9002);
+      const follow = () => {
+        const on = hasItem('lamparina_caverna');
+        flame.setVisible(on).setPosition(this.player.x + (this.player.facing === 'left' ? -9 : 9), this.player.y - 26);
+        if (on) flame.setAlpha(0.55 + Math.sin(this.time.now / 60) * 0.12);
+      };
+      this.events.on('update', follow);
+      this.events.once('shutdown', () => this.events.off('update', follow));
+    }
     attachCoop(this);
     this.restoreSceneState();
     this.spawnScrolls();
@@ -2301,7 +2312,7 @@ export class WorldScene extends Phaser.Scene {
       neon: [0.4, 0x0a0418, 0.12, 0x5a1470],
       warm: [0.08, 0x2a1406, 0.2, 0xffb060],
       shelter: [0.36, 0x0a0608, 0.12, 0xa06a30], // abrigo: mais claro e aconchegante (ainda moram pessoas ali)
-      cave: [0.8, 0x020203, 0.06, 0x204050],
+      cave: [0.93, 0x020203, 0.06, 0x204050],
     };
     const [la, lc, oa, oc] = conf[a] ?? conf.day;
     this.tweenLight(la, lc);
@@ -2332,7 +2343,11 @@ export class WorldScene extends Phaser.Scene {
       pl.setScale((r * 2) / 128).setPosition(x + o, y + o);
       this.light!.erase(pl);
     };
-    stamp(this.player.x, this.player.y - 20, 120);
+    // caverna: sem a lamparina quase não se enxerga; com ela, uma chama quente que treme
+    const cave = this.def.map.ambience === 'cave';
+    const lamp = cave && hasItem('lamparina_caverna');
+    const pr = !cave ? 120 : lamp ? 175 + Math.sin(this.time.now / 70) * 6 + Math.sin(this.time.now / 23) * 3 : 46;
+    stamp(this.player.x, this.player.y - 20, pr);
     for (const l of this.glows) {
       if (l.on && !l.on()) continue;
       if (l.x < v.x - 200 || l.x > v.right + 200 || l.y < v.y - 200 || l.y > v.bottom + 200) continue;
